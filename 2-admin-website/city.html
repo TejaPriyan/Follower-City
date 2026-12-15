@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
   <title>Follower City — Live 3D City</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -24,26 +24,31 @@
       user-select: none; touch-action: none;
     }
     #canvas-wrap { position: fixed; inset: 0; }
-    #canvas-wrap canvas { width: 100%; height: 100%; display: block; cursor: grab; }
+    #canvas-wrap canvas { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
     #canvas-wrap canvas:active { cursor: grabbing; }
 
+    /* Top HUD Bar */
     .hud-top {
-      position: fixed; top: 10px; left: 10px; right: 10px;
-      display: flex; flex-wrap: wrap; align-items: center; gap: 7px;
-      pointer-events: none; z-index: 5;
+      position: fixed;
+      top: max(10px, env(safe-area-inset-top));
+      left: max(10px, env(safe-area-inset-left));
+      right: max(10px, env(safe-area-inset-right));
+      display: flex; align-items: center; gap: 7px;
+      pointer-events: none; z-index: 10;
     }
     .hud-pill, .hud-btn, .hud-link {
       pointer-events: auto;
-      background: rgba(13, 24, 36, 0.80);
+      background: rgba(13, 24, 36, 0.82);
       border: 1px solid rgba(255, 255, 255, 0.17);
       color: #f4f7f5;
       border-radius: 11px;
       padding: 7px 11px;
       font: 600 13px/1.2 "Barlow", system-ui, sans-serif;
       backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
       text-decoration: none;
       white-space: nowrap;
-      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.24);
     }
     .hud-brand {
       background: linear-gradient(135deg, #0d684d, #0a4a38);
@@ -52,23 +57,30 @@
       letter-spacing: 0.03em;
     }
     .hud-btn, .hud-link { cursor: pointer; transition: background 0.15s, border-color 0.15s, transform 0.1s; }
-    .hud-btn:hover, .hud-link:hover { background: rgba(24, 52, 74, 0.94); }
+    .hud-btn:hover, .hud-link:hover { background: rgba(24, 52, 74, 0.95); }
     .hud-btn:active { transform: translateY(1px); }
     .hud-btn.active { background: #157d5e; border-color: #5ee9ba; color: #ffffff; }
 
+    .nav-group {
+      display: flex; align-items: center; gap: 6px; flex-wrap: nowrap;
+      pointer-events: none;
+    }
+
+    /* Search box + autocomplete dropdown */
+    .search-wrap { position: relative; pointer-events: auto; }
     .hud-search {
-      pointer-events: auto;
       display: flex; align-items: center; gap: 4px;
-      background: rgba(13, 24, 36, 0.84);
-      border: 1px solid rgba(255, 255, 255, 0.2);
+      background: rgba(13, 24, 36, 0.86);
+      border: 1px solid rgba(255, 255, 255, 0.22);
       border-radius: 11px;
       padding: 3px 4px 3px 10px;
       backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
     }
     .hud-search input {
       background: transparent; border: 0; outline: 0;
       color: #fff; font: 600 13px "Barlow", system-ui, sans-serif;
-      width: 142px;
+      width: 148px;
     }
     .hud-search input::placeholder { color: #9eb5ac; }
     .hud-search button {
@@ -79,28 +91,71 @@
     }
     .hud-search button:hover { background: #1c9b75; }
 
-    .hud-spacer { flex: 1; min-width: 6px; }
-
-    .hud-bottom {
-      position: fixed; bottom: 10px; left: 10px; right: 10px;
-      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 10px;
-      pointer-events: none; z-index: 5;
+    #suggestions {
+      position: absolute; top: calc(100% + 6px); left: 0; right: 0;
+      min-width: 210px; max-height: 230px; overflow-y: auto;
+      background: rgba(15, 28, 40, 0.96);
+      border: 1px solid rgba(94, 233, 186, 0.32);
+      border-radius: 12px; padding: 4px;
+      box-shadow: 0 14px 34px rgba(0, 0, 0, 0.48);
+      display: none; z-index: 20;
     }
+    #suggestions.open { display: block; }
+    .sug-item {
+      width: 100%; border: 0; background: transparent; color: #f0f6f3;
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      padding: 8px 10px; border-radius: 8px; cursor: pointer;
+      font: 600 13px "Barlow", system-ui, sans-serif; text-align: left;
+    }
+    .sug-item:hover, .sug-item:active { background: rgba(21, 125, 94, 0.45); }
+    .sug-plot { font-size: 11.5px; color: #8ec5b4; }
+
+    .hud-spacer { flex: 1; min-width: 4px; }
+
+    /* Mobile Menu Toggle + Drawer */
+    #btn-menu { display: none; }
+    #mobile-drawer {
+      position: fixed;
+      top: calc(max(10px, env(safe-area-inset-top)) + 48px);
+      right: max(10px, env(safe-area-inset-right));
+      left: max(10px, env(safe-area-inset-left));
+      background: rgba(13, 24, 36, 0.94);
+      border: 1px solid rgba(94, 233, 186, 0.28);
+      border-radius: 14px; padding: 10px;
+      display: none; flex-wrap: wrap; gap: 7px;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      z-index: 15;
+    }
+    #mobile-drawer.open { display: flex; }
+
+    /* Bottom HUD */
+    .hud-bottom {
+      position: fixed;
+      bottom: max(10px, env(safe-area-inset-bottom));
+      left: max(10px, env(safe-area-inset-left));
+      right: max(10px, env(safe-area-inset-right));
+      display: flex; justify-content: space-between; align-items: flex-end; gap: 10px;
+      pointer-events: none; z-index: 8;
+    }
+    .bottom-left { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; pointer-events: none; }
     .status-box {
       pointer-events: auto;
       background: rgba(13, 24, 36, 0.80);
       border: 1px solid rgba(255, 255, 255, 0.16);
       border-radius: 11px;
-      padding: 8px 13px;
+      padding: 8px 12px;
       font-size: 12.5px;
-      line-height: 1.42;
-      max-width: 460px;
+      line-height: 1.4;
+      max-width: 440px;
       color: #dbe8e2;
       backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
       box-shadow: 0 6px 20px rgba(0, 0, 0, 0.24);
     }
     .status-box b { color: #ffffff; }
-    .status-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .status-top { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
     .live-dot {
       display: inline-block; width: 8px; height: 8px; border-radius: 50%;
       background: #2ecc96; box-shadow: 0 0 8px #2ecc96;
@@ -110,68 +165,100 @@
       background: rgba(255, 255, 255, 0.08);
       padding: 1px 7px; border-radius: 99px;
     }
+    .quick-row { display: flex; gap: 6px; pointer-events: auto; }
 
     .dpad {
       pointer-events: auto;
       display: grid;
-      grid-template-columns: repeat(3, 42px);
-      grid-template-rows: repeat(2, 38px);
+      grid-template-columns: repeat(3, 44px);
+      grid-template-rows: repeat(2, 40px);
       gap: 5px;
+      flex-shrink: 0;
     }
     .dpad button {
       background: rgba(13, 24, 36, 0.84);
       border: 1px solid rgba(255, 255, 255, 0.22);
-      color: #fff; border-radius: 9px; font-weight: 700; font-size: 14px;
-      cursor: pointer; touch-action: none; backdrop-filter: blur(8px);
+      color: #fff; border-radius: 10px; font-weight: 700; font-size: 15px;
+      cursor: pointer; touch-action: none;
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
     }
-    .dpad button:active { background: #157d5e; }
+    .dpad button:active { background: #157d5e; border-color: #5ee9ba; }
 
     /* Follower Info Card (privacy-safe: only @name, date, plot, style) */
     #card {
-      position: fixed; top: 68px; right: 12px; width: 285px; max-width: calc(100vw - 24px);
+      position: fixed;
+      top: calc(max(10px, env(safe-area-inset-top)) + 54px);
+      right: max(12px, env(safe-area-inset-right));
+      width: 292px; max-width: calc(100vw - 24px);
       background: rgba(18, 32, 43, 0.94); border: 2px solid #35d49e; border-radius: 15px;
-      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
-      overflow: hidden; display: none; z-index: 8; backdrop-filter: blur(12px);
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.52);
+      overflow: hidden; display: none; z-index: 14;
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
     }
     #card.open { display: block; }
     .card-head {
-      background: linear-gradient(135deg, #0e674d, #0a4937); padding: 12px 14px;
+      background: linear-gradient(135deg, #0e674d, #0a4937); padding: 11px 13px;
       display: flex; align-items: center; justify-content: space-between; gap: 8px;
     }
     .card-name {
       font-family: "Fraunces", Georgia, serif;
-      font-size: 18px; font-weight: 700; color: #fff; word-break: break-all;
+      font-size: 17.5px; font-weight: 700; color: #fff; word-break: break-all;
     }
     .card-close {
       background: rgba(255, 255, 255, 0.16); border: 0; color: #fff;
       width: 28px; height: 28px; border-radius: 8px; cursor: pointer; font-weight: 700;
+      flex-shrink: 0;
     }
-    .card-body { padding: 12px 14px; font-size: 14px; display: grid; gap: 8px; color: #d8e5df; }
+    .card-body { padding: 11px 14px; font-size: 13.5px; display: grid; gap: 6px; color: #d8e5df; }
     .card-row { display: flex; justify-content: space-between; gap: 10px; }
     .card-row span:first-child { color: #8fb4a8; }
     .card-row span:last-child { font-weight: 700; color: #fff; }
+    .card-actions {
+      display: grid; grid-template-columns: 1fr 1fr 1.2fr; gap: 6px;
+      padding: 0 12px 12px;
+    }
+    .card-btn {
+      background: rgba(255, 255, 255, 0.09); border: 1px solid rgba(255, 255, 255, 0.16);
+      color: #f0f6f3; border-radius: 9px; padding: 7px 6px;
+      font: 700 12px "Barlow", system-ui, sans-serif; cursor: pointer;
+    }
+    .card-btn:hover, .card-btn:active { background: rgba(21, 125, 94, 0.65); border-color: #5ee9ba; }
+    .card-btn-share { background: #157d5e; border-color: #4be3b1; color: #fff; }
 
     #toast {
-      position: fixed; top: 66px; left: 50%; transform: translateX(-50%);
+      position: fixed;
+      top: calc(max(10px, env(safe-area-inset-top)) + 54px);
+      left: 50%; transform: translateX(-50%);
       background: #0d5c45; color: #fff; border: 1px solid #5ee9ba;
-      border-radius: 12px; padding: 10px 16px;
-      font: 700 14px "Barlow", system-ui, sans-serif;
-      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
-      z-index: 12; display: none; text-align: center; max-width: calc(100vw - 24px);
+      border-radius: 12px; padding: 9px 15px;
+      font: 700 13.5px "Barlow", system-ui, sans-serif;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+      z-index: 25; display: none; text-align: center; max-width: calc(100vw - 24px);
     }
     #toast.show { display: block; }
 
     #loading {
       position: fixed; inset: 0; display: grid; place-items: center;
       background: radial-gradient(circle at 50% 35%, #163042, #0b1620);
-      font-size: 16px; font-weight: 600; z-index: 20;
+      font-size: 16px; font-weight: 600; z-index: 30;
       text-align: center; padding: 20px;
     }
 
-    @media (max-width: 760px) {
-      .hud-btn, .hud-pill, .hud-link { padding: 6px 9px; font-size: 12px; }
-      .hud-search input { width: 108px; font-size: 12px; }
-      .status-box { font-size: 11.5px; max-width: calc(100vw - 155px); }
+    /* Clean compact mobile phone layout */
+    @media (max-width: 960px) {
+      .desktop-only { display: none !important; }
+      #btn-menu { display: inline-flex; align-items: center; gap: 4px; }
+      .hud-brand { padding: 7px 9px; font-size: 12px; }
+      .search-wrap { flex: 1; min-width: 0; }
+      .hud-search { width: 100%; }
+      .hud-search input { width: 100%; min-width: 70px; font-size: 13px; }
+      .hud-spacer { display: none; }
+      .desktop-hint { display: none; }
+      .status-box { padding: 7px 10px; font-size: 12px; }
+      .dpad { grid-template-columns: repeat(3, 40px); grid-template-rows: repeat(2, 36px); gap: 4px; }
+      #card { left: max(10px, env(safe-area-inset-left)); right: max(10px, env(safe-area-inset-right)); width: auto; }
     }
   </style>
 </head>
@@ -181,22 +268,46 @@
 
   <div class="hud-top">
     <div class="hud-pill hud-brand">FOLLOWER CITY</div>
-    <button class="hud-btn active" id="btn-spawn" type="button">Square</button>
-    <button class="hud-btn" id="btn-street" type="button">Houses</button>
-    <button class="hud-btn" id="btn-beach" type="button">Beach (100)</button>
-    <button class="hud-btn" id="btn-hill" type="button">Hill (500)</button>
-    <button class="hud-btn" id="btn-park" type="button">Park (1k)</button>
-    <button class="hud-btn" id="btn-bird" type="button">Map</button>
 
-    <form class="hud-search" id="find-form">
-      <input id="find-input" type="text" placeholder="Find @name..." autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Find a follower house">
-      <button type="submit">Go</button>
-    </form>
+    <div class="nav-group desktop-only">
+      <button class="hud-btn active" data-preset="spawn" type="button">Square</button>
+      <button class="hud-btn" data-preset="street" type="button">Houses</button>
+      <button class="hud-btn" data-preset="beach" type="button">Beach (100)</button>
+      <button class="hud-btn" data-preset="hill" type="button">Hill (500)</button>
+      <button class="hud-btn" data-preset="park" type="button">Park (1k)</button>
+      <button class="hud-btn" data-preset="bird" type="button">Map</button>
+    </div>
+
+    <div class="search-wrap">
+      <form class="hud-search" id="find-form">
+        <input id="find-input" type="text" placeholder="Find @name..." autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Find a follower house">
+        <button type="submit">Go</button>
+      </form>
+      <div id="suggestions" role="listbox" aria-label="Matching followers"></div>
+    </div>
 
     <div class="hud-spacer"></div>
-    <button class="hud-btn" id="btn-districts" type="button">Preview Districts</button>
-    <button class="hud-btn active" id="btn-time" type="button">Time: Real-Time</button>
-    <a class="hud-link" id="admin-link" href="/admin">Admin</a>
+
+    <div class="nav-group desktop-only">
+      <button class="hud-btn" data-action="districts" type="button">Preview Districts</button>
+      <button class="hud-btn active" data-action="time" type="button">Time: Real-Time</button>
+      <a class="hud-link admin-link" href="/admin">Admin</a>
+    </div>
+
+    <button class="hud-btn" id="btn-menu" type="button" aria-expanded="false" aria-controls="mobile-drawer">Menu ☰</button>
+  </div>
+
+  <!-- Compact mobile drawer (opens cleanly only when tapped) -->
+  <div id="mobile-drawer" role="region" aria-label="City navigation">
+    <button class="hud-btn active" data-preset="spawn" type="button">Square</button>
+    <button class="hud-btn" data-preset="street" type="button">Houses</button>
+    <button class="hud-btn" data-preset="beach" type="button">Beach (100)</button>
+    <button class="hud-btn" data-preset="hill" type="button">Hill (500)</button>
+    <button class="hud-btn" data-preset="park" type="button">Park (1k)</button>
+    <button class="hud-btn" data-preset="bird" type="button">Map</button>
+    <button class="hud-btn" data-action="districts" type="button">Preview Districts</button>
+    <button class="hud-btn active" data-action="time" type="button">Time: Real-Time</button>
+    <a class="hud-link admin-link" href="/admin">Admin</a>
   </div>
 
   <div id="toast" role="status" aria-live="polite"></div>
@@ -211,16 +322,26 @@
       <div class="card-row"><span>Plot</span><span id="card-plot"></span></div>
       <div class="card-row"><span>House style</span><span id="card-style"></span></div>
     </div>
+    <div class="card-actions">
+      <button class="card-btn" id="card-prev" type="button">◀ Prev</button>
+      <button class="card-btn" id="card-next" type="button">Next ▶</button>
+      <button class="card-btn card-btn-share" id="card-share" type="button">Share House</button>
+    </div>
   </div>
 
   <div class="hud-bottom">
-    <div class="status-box">
-      <div class="status-top">
-        <span class="live-dot" id="live-dot"></span>
-        <b id="status-count">Loading followers...</b>
-        <span class="clock-tag" id="clock-tag">14:00</span>
+    <div class="bottom-left">
+      <div class="quick-row">
+        <button class="hud-btn" id="btn-tour" type="button">Tour Houses →</button>
       </div>
-      <div><b>Walk:</b> WASD / Arrows • <b>Look:</b> drag • <b>Click a house</b> for its sign card.</div>
+      <div class="status-box">
+        <div class="status-top">
+          <span class="live-dot" id="live-dot"></span>
+          <b id="status-count">Loading followers...</b>
+          <span class="clock-tag" id="clock-tag">14:00</span>
+        </div>
+        <div class="desktop-hint"><b>Walk:</b> WASD / Arrows • <b>Look:</b> drag • <b>Click a house</b> for its sign card.</div>
+      </div>
     </div>
     <div class="dpad" aria-label="Walk controls">
       <span></span><button type="button" data-key="KeyW">▲</button><span></span>
