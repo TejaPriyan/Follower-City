@@ -1255,7 +1255,7 @@ function buildTownSquare(worldGroup, count, previewAll) {
   addBox(sq, 0, 6.6, -7.8, 16.4, 4.9, 0.62, MAT.signGreen);
   const welcomeFace = makeSignPlane(16.0, 4.6, 512, 160, (ctx, w, h) => {
     fitText(ctx, "FOLLOWER CITY", w / 2, h * 0.36, w * 0.92, h * 0.44, "#ffffff", 700, "Fraunces, Georgia, serif");
-    fitText(ctx, "Follow to get your own house!", w / 2, h * 0.74, w * 0.92, h * 0.24, "#d6ffe5", 600);
+    fitText(ctx, "Follow @teja_x_ai to get your own house!", w / 2, h * 0.74, w * 0.92, h * 0.23, "#d6ffe5", 600);
   });
   welcomeFace.position.set(0, 6.6, -7.45);
   sq.add(welcomeFace);
@@ -1428,7 +1428,7 @@ let lastVersion = null;
 let previewDistricts = false;
 let cityHalf = 260;
 let clickables = [];
-let selectedIndex = -1;
+let selectedFollowerId = null;
 
 function clearWorld() {
   scene.remove(worldGroup);
@@ -1775,7 +1775,7 @@ $("btn-menu").addEventListener("click", () => {
 });
 
 function focusHouse(row, doGlide = true) {
-  selectedIndex = followers.findIndex((f) => f.id === row.id);
+  selectedFollowerId = row.id;
   const tr = plotTransform(row.plot_number);
   selectionRing.position.set(tr.cx, 0, tr.cz);
   selectionRing.visible = true;
@@ -1801,13 +1801,15 @@ function focusHouse(row, doGlide = true) {
 $("card-close").onclick = () => {
   $("card").classList.remove("open");
   selectionRing.visible = false;
+  selectedFollowerId = null;
 };
 
 function stepTour(delta) {
   if (!followers.length) return;
-  const next = selectedIndex < 0
+  const curIdx = followers.findIndex((f) => f.id === selectedFollowerId);
+  const next = curIdx < 0
     ? 0
-    : (selectedIndex + delta + followers.length) % followers.length;
+    : (curIdx + delta + followers.length) % followers.length;
   focusHouse(followers[next], true);
 }
 
@@ -1816,7 +1818,7 @@ $("card-next").onclick = () => stepTour(1);
 $("btn-tour").onclick = () => stepTour(1);
 
 $("card-share").onclick = async () => {
-  const row = followers[selectedIndex];
+  const row = followers.find((f) => f.id === selectedFollowerId);
   if (!row) return;
   const shareUrl = `${location.origin}${location.pathname}?house=${encodeURIComponent(row.display_name)}`;
   if (navigator.share) {

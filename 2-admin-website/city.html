@@ -3,7 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-  <title>Follower City — Live 3D City</title>
+  <title>Follower City — Live 3D City by @teja_x_ai</title>
+  <meta name="description" content="Explore Follower City in live 3D! Follow @teja_x_ai on Instagram to get your own house in the city.">
+  <meta name="theme-color" content="#0d5c45">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Follower City — Live 3D City by @teja_x_ai">
+  <meta property="og:description" content="Walk around Follower City in 3D, find your house, and follow @teja_x_ai on Instagram to join the city!">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230d5c45'/%3E%3Cpath d='M32 14L12 31h7v19h26V31h7L32 14z' fill='%23ffd861'/%3E%3Crect x='27' y='35' width='10' height='15' rx='2' fill='%230d5c45'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@500;600;700&family=Fraunces:wght@700&display=swap" rel="stylesheet">
@@ -165,7 +171,14 @@
       background: rgba(255, 255, 255, 0.08);
       padding: 1px 7px; border-radius: 99px;
     }
-    .quick-row { display: flex; gap: 6px; pointer-events: auto; }
+    .quick-row { display: flex; gap: 6px; flex-wrap: wrap; pointer-events: auto; }
+    .hud-insta {
+      background: linear-gradient(135deg, #d62976, #fa7e1e);
+      border-color: rgba(255, 224, 194, 0.45);
+      color: #ffffff;
+      font-weight: 700;
+    }
+    .hud-insta:hover { background: linear-gradient(135deg, #e1306c, #ff8f2b); }
 
     .dpad {
       pointer-events: auto;
@@ -307,6 +320,7 @@
     <button class="hud-btn" data-preset="bird" type="button">Map</button>
     <button class="hud-btn" data-action="districts" type="button">Preview Districts</button>
     <button class="hud-btn active" data-action="time" type="button">Time: Real-Time</button>
+    <a class="hud-link hud-insta" href="https://www.instagram.com/teja_x_ai/" target="_blank" rel="noopener noreferrer">Follow @teja_x_ai</a>
     <a class="hud-link admin-link" href="/admin">Admin</a>
   </div>
 
@@ -333,6 +347,7 @@
     <div class="bottom-left">
       <div class="quick-row">
         <button class="hud-btn" id="btn-tour" type="button">Tour Houses →</button>
+        <a class="hud-link hud-insta" id="insta-link" href="https://www.instagram.com/teja_x_ai/" target="_blank" rel="noopener noreferrer">Follow @teja_x_ai</a>
       </div>
       <div class="status-box">
         <div class="status-top">
