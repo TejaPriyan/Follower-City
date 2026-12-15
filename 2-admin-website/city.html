@@ -7,16 +7,25 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@500;600;700&family=Fraunces:wght@700&display=swap" rel="stylesheet">
+  <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js" integrity="sha384-IDC7sAMAIMB/TZ6dgKKPPAKZ2bXXXP8+FBMBC8cU319eBhKITx+PaalhfDkDNH28" crossorigin="anonymous">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js"
+      }
+    }
+  </script>
   <style>
     * { box-sizing: border-box; }
     html, body {
       margin: 0; height: 100%; overflow: hidden;
-      background: #0e1a24; color: #f4f7f5;
+      background: #0d1824; color: #f4f7f5;
       font-family: "Barlow", system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
       user-select: none; touch-action: none;
     }
-    #gl { width: 100%; height: 100%; display: block; cursor: grab; }
-    #gl:active { cursor: grabbing; }
+    #canvas-wrap { position: fixed; inset: 0; }
+    #canvas-wrap canvas { width: 100%; height: 100%; display: block; cursor: grab; }
+    #canvas-wrap canvas:active { cursor: grabbing; }
 
     .hud-top {
       position: fixed; top: 10px; left: 10px; right: 10px;
@@ -25,50 +34,52 @@
     }
     .hud-pill, .hud-btn, .hud-link {
       pointer-events: auto;
-      background: rgba(14, 26, 36, 0.86);
-      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(13, 24, 36, 0.80);
+      border: 1px solid rgba(255, 255, 255, 0.17);
       color: #f4f7f5;
-      border-radius: 10px;
+      border-radius: 11px;
       padding: 7px 11px;
       font: 600 13px/1.2 "Barlow", system-ui, sans-serif;
-      backdrop-filter: blur(8px);
+      backdrop-filter: blur(10px);
       text-decoration: none;
       white-space: nowrap;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
     }
     .hud-brand {
-      background: #0d5c45;
-      border-color: rgba(255, 255, 255, 0.3);
+      background: linear-gradient(135deg, #0d684d, #0a4a38);
+      border-color: rgba(145, 248, 211, 0.35);
       font-weight: 700;
-      letter-spacing: 0.02em;
+      letter-spacing: 0.03em;
     }
-    .hud-btn, .hud-link { cursor: pointer; transition: background 0.15s, border-color 0.15s; }
-    .hud-btn:hover, .hud-link:hover { background: rgba(24, 52, 72, 0.95); }
-    .hud-btn.active { background: #167a5c; border-color: #46e0ad; }
+    .hud-btn, .hud-link { cursor: pointer; transition: background 0.15s, border-color 0.15s, transform 0.1s; }
+    .hud-btn:hover, .hud-link:hover { background: rgba(24, 52, 74, 0.94); }
+    .hud-btn:active { transform: translateY(1px); }
+    .hud-btn.active { background: #157d5e; border-color: #5ee9ba; color: #ffffff; }
 
     .hud-search {
       pointer-events: auto;
       display: flex; align-items: center; gap: 4px;
-      background: rgba(14, 26, 36, 0.88);
+      background: rgba(13, 24, 36, 0.84);
       border: 1px solid rgba(255, 255, 255, 0.2);
-      border-radius: 10px;
-      padding: 3px 4px 3px 9px;
-      backdrop-filter: blur(8px);
+      border-radius: 11px;
+      padding: 3px 4px 3px 10px;
+      backdrop-filter: blur(10px);
     }
     .hud-search input {
       background: transparent; border: 0; outline: 0;
       color: #fff; font: 600 13px "Barlow", system-ui, sans-serif;
-      width: 145px;
+      width: 142px;
     }
-    .hud-search input::placeholder { color: #9db4ab; }
+    .hud-search input::placeholder { color: #9eb5ac; }
     .hud-search button {
-      background: #167a5c; color: #fff; border: 0;
-      border-radius: 7px; padding: 5px 9px;
+      background: #157d5e; color: #fff; border: 0;
+      border-radius: 8px; padding: 5px 10px;
       font: 700 12px "Barlow", system-ui, sans-serif;
       cursor: pointer;
     }
-    .hud-search button:hover { background: #1d9672; }
+    .hud-search button:hover { background: #1c9b75; }
 
-    .hud-spacer { flex: 1; min-width: 8px; }
+    .hud-spacer { flex: 1; min-width: 6px; }
 
     .hud-bottom {
       position: fixed; bottom: 10px; left: 10px; right: 10px;
@@ -77,22 +88,28 @@
     }
     .status-box {
       pointer-events: auto;
-      background: rgba(14, 26, 36, 0.85);
-      border: 1px solid rgba(255, 255, 255, 0.15);
-      border-radius: 10px;
-      padding: 8px 12px;
+      background: rgba(13, 24, 36, 0.80);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 11px;
+      padding: 8px 13px;
       font-size: 12.5px;
-      line-height: 1.4;
-      max-width: 470px;
-      color: #d7e5df;
-      backdrop-filter: blur(8px);
+      line-height: 1.42;
+      max-width: 460px;
+      color: #dbe8e2;
+      backdrop-filter: blur(10px);
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.24);
     }
     .status-box b { color: #ffffff; }
+    .status-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .live-dot {
       display: inline-block; width: 8px; height: 8px; border-radius: 50%;
-      background: #2ecc96; margin-right: 6px; vertical-align: middle;
+      background: #2ecc96; box-shadow: 0 0 8px #2ecc96;
     }
-    .live-dot.demo { background: #f5b942; }
+    .clock-tag {
+      font-size: 11.5px; font-weight: 700; color: #b8ddd0;
+      background: rgba(255, 255, 255, 0.08);
+      padding: 1px 7px; border-radius: 99px;
+    }
 
     .dpad {
       pointer-events: auto;
@@ -102,23 +119,23 @@
       gap: 5px;
     }
     .dpad button {
-      background: rgba(14, 26, 36, 0.86);
+      background: rgba(13, 24, 36, 0.84);
       border: 1px solid rgba(255, 255, 255, 0.22);
       color: #fff; border-radius: 9px; font-weight: 700; font-size: 14px;
-      cursor: pointer; touch-action: none;
+      cursor: pointer; touch-action: none; backdrop-filter: blur(8px);
     }
-    .dpad button:active { background: #167a5c; }
+    .dpad button:active { background: #157d5e; }
 
     /* Follower Info Card (privacy-safe: only @name, date, plot, style) */
     #card {
-      position: fixed; top: 68px; right: 12px; width: 280px; max-width: calc(100vw - 24px);
-      background: #14222c; border: 2px solid #2ecc96; border-radius: 14px;
-      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
-      overflow: hidden; display: none; z-index: 8;
+      position: fixed; top: 68px; right: 12px; width: 285px; max-width: calc(100vw - 24px);
+      background: rgba(18, 32, 43, 0.94); border: 2px solid #35d49e; border-radius: 15px;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+      overflow: hidden; display: none; z-index: 8; backdrop-filter: blur(12px);
     }
     #card.open { display: block; }
     .card-head {
-      background: #0d5c45; padding: 11px 13px;
+      background: linear-gradient(135deg, #0e674d, #0a4937); padding: 12px 14px;
       display: flex; align-items: center; justify-content: space-between; gap: 8px;
     }
     .card-name {
@@ -129,37 +146,38 @@
       background: rgba(255, 255, 255, 0.16); border: 0; color: #fff;
       width: 28px; height: 28px; border-radius: 8px; cursor: pointer; font-weight: 700;
     }
-    .card-body { padding: 12px 14px; font-size: 14px; display: grid; gap: 7px; color: #d8e5df; }
+    .card-body { padding: 12px 14px; font-size: 14px; display: grid; gap: 8px; color: #d8e5df; }
     .card-row { display: flex; justify-content: space-between; gap: 10px; }
-    .card-row span:first-child { color: #8fb0a5; }
+    .card-row span:first-child { color: #8fb4a8; }
     .card-row span:last-child { font-weight: 700; color: #fff; }
 
     #toast {
       position: fixed; top: 66px; left: 50%; transform: translateX(-50%);
-      background: #0d5c45; color: #fff; border: 1px solid #46e0ad;
+      background: #0d5c45; color: #fff; border: 1px solid #5ee9ba;
       border-radius: 12px; padding: 10px 16px;
       font: 700 14px "Barlow", system-ui, sans-serif;
-      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
       z-index: 12; display: none; text-align: center; max-width: calc(100vw - 24px);
     }
     #toast.show { display: block; }
 
     #loading {
       position: fixed; inset: 0; display: grid; place-items: center;
-      background: #0e1a24; font-size: 16px; font-weight: 600; z-index: 20;
+      background: radial-gradient(circle at 50% 35%, #163042, #0b1620);
+      font-size: 16px; font-weight: 600; z-index: 20;
       text-align: center; padding: 20px;
     }
 
-    @media (max-width: 720px) {
+    @media (max-width: 760px) {
       .hud-btn, .hud-pill, .hud-link { padding: 6px 9px; font-size: 12px; }
-      .hud-search input { width: 112px; font-size: 12px; }
+      .hud-search input { width: 108px; font-size: 12px; }
       .status-box { font-size: 11.5px; max-width: calc(100vw - 155px); }
     }
   </style>
 </head>
 <body>
-  <div id="loading">Loading Follower City...</div>
-  <canvas id="gl"></canvas>
+  <div id="loading">Building Follower City...</div>
+  <div id="canvas-wrap"></div>
 
   <div class="hud-top">
     <div class="hud-pill hud-brand">FOLLOWER CITY</div>
@@ -177,7 +195,7 @@
 
     <div class="hud-spacer"></div>
     <button class="hud-btn" id="btn-districts" type="button">Preview Districts</button>
-    <button class="hud-btn" id="btn-night" type="button">Day</button>
+    <button class="hud-btn active" id="btn-time" type="button">Time: Real-Time</button>
     <a class="hud-link" id="admin-link" href="/admin">Admin</a>
   </div>
 
@@ -196,9 +214,13 @@
   </div>
 
   <div class="hud-bottom">
-    <div class="status-box" id="status-box">
-      <span class="live-dot" id="live-dot"></span><b id="status-count">Loading followers...</b><br>
-      <span><b>Walk:</b> WASD / Arrows • <b>Look:</b> drag • <b>Click a house</b> for its sign card.</span>
+    <div class="status-box">
+      <div class="status-top">
+        <span class="live-dot" id="live-dot"></span>
+        <b id="status-count">Loading followers...</b>
+        <span class="clock-tag" id="clock-tag">14:00</span>
+      </div>
+      <div><b>Walk:</b> WASD / Arrows • <b>Look:</b> drag • <b>Click a house</b> for its sign card.</div>
     </div>
     <div class="dpad" aria-label="Walk controls">
       <span></span><button type="button" data-key="KeyW">▲</button><span></span>
@@ -207,6 +229,6 @@
   </div>
 
   <script src="config.js"></script>
-  <script src="city.js"></script>
+  <script type="module" src="city.js"></script>
 </body>
 </html>
