@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+  <title>Follower City — Live 3D City</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@500;600;700&family=Fraunces:wght@700&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; height: 100%; overflow: hidden;
+      background: #0e1a24; color: #f4f7f5;
+      font-family: "Barlow", system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      user-select: none; touch-action: none;
+    }
+    #gl { width: 100%; height: 100%; display: block; cursor: grab; }
+    #gl:active { cursor: grabbing; }
+
+    .hud-top {
+      position: fixed; top: 10px; left: 10px; right: 10px;
+      display: flex; flex-wrap: wrap; align-items: center; gap: 7px;
+      pointer-events: none; z-index: 5;
+    }
+    .hud-pill, .hud-btn, .hud-link {
+      pointer-events: auto;
+      background: rgba(14, 26, 36, 0.86);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: #f4f7f5;
+      border-radius: 10px;
+      padding: 7px 11px;
+      font: 600 13px/1.2 "Barlow", system-ui, sans-serif;
+      backdrop-filter: blur(8px);
+      text-decoration: none;
+      white-space: nowrap;
+    }
+    .hud-brand {
+      background: #0d5c45;
+      border-color: rgba(255, 255, 255, 0.3);
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+    .hud-btn, .hud-link { cursor: pointer; transition: background 0.15s, border-color 0.15s; }
+    .hud-btn:hover, .hud-link:hover { background: rgba(24, 52, 72, 0.95); }
+    .hud-btn.active { background: #167a5c; border-color: #46e0ad; }
+
+    .hud-search {
+      pointer-events: auto;
+      display: flex; align-items: center; gap: 4px;
+      background: rgba(14, 26, 36, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 10px;
+      padding: 3px 4px 3px 9px;
+      backdrop-filter: blur(8px);
+    }
+    .hud-search input {
+      background: transparent; border: 0; outline: 0;
+      color: #fff; font: 600 13px "Barlow", system-ui, sans-serif;
+      width: 145px;
+    }
+    .hud-search input::placeholder { color: #9db4ab; }
+    .hud-search button {
+      background: #167a5c; color: #fff; border: 0;
+      border-radius: 7px; padding: 5px 9px;
+      font: 700 12px "Barlow", system-ui, sans-serif;
+      cursor: pointer;
+    }
+    .hud-search button:hover { background: #1d9672; }
+
+    .hud-spacer { flex: 1; min-width: 8px; }
+
+    .hud-bottom {
+      position: fixed; bottom: 10px; left: 10px; right: 10px;
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 10px;
+      pointer-events: none; z-index: 5;
+    }
+    .status-box {
+      pointer-events: auto;
+      background: rgba(14, 26, 36, 0.85);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 10px;
+      padding: 8px 12px;
+      font-size: 12.5px;
+      line-height: 1.4;
+      max-width: 470px;
+      color: #d7e5df;
+      backdrop-filter: blur(8px);
+    }
+    .status-box b { color: #ffffff; }
+    .live-dot {
+      display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+      background: #2ecc96; margin-right: 6px; vertical-align: middle;
+    }
+    .live-dot.demo { background: #f5b942; }
+
+    .dpad {
+      pointer-events: auto;
+      display: grid;
+      grid-template-columns: repeat(3, 42px);
+      grid-template-rows: repeat(2, 38px);
+      gap: 5px;
+    }
+    .dpad button {
+      background: rgba(14, 26, 36, 0.86);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      color: #fff; border-radius: 9px; font-weight: 700; font-size: 14px;
+      cursor: pointer; touch-action: none;
+    }
+    .dpad button:active { background: #167a5c; }
+
+    /* Follower Info Card (privacy-safe: only @name, date, plot, style) */
+    #card {
+      position: fixed; top: 68px; right: 12px; width: 280px; max-width: calc(100vw - 24px);
+      background: #14222c; border: 2px solid #2ecc96; border-radius: 14px;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
+      overflow: hidden; display: none; z-index: 8;
+    }
+    #card.open { display: block; }
+    .card-head {
+      background: #0d5c45; padding: 11px 13px;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .card-name {
+      font-family: "Fraunces", Georgia, serif;
+      font-size: 18px; font-weight: 700; color: #fff; word-break: break-all;
+    }
+    .card-close {
+      background: rgba(255, 255, 255, 0.16); border: 0; color: #fff;
+      width: 28px; height: 28px; border-radius: 8px; cursor: pointer; font-weight: 700;
+    }
+    .card-body { padding: 12px 14px; font-size: 14px; display: grid; gap: 7px; color: #d8e5df; }
+    .card-row { display: flex; justify-content: space-between; gap: 10px; }
+    .card-row span:first-child { color: #8fb0a5; }
+    .card-row span:last-child { font-weight: 700; color: #fff; }
+
+    #toast {
+      position: fixed; top: 66px; left: 50%; transform: translateX(-50%);
+      background: #0d5c45; color: #fff; border: 1px solid #46e0ad;
+      border-radius: 12px; padding: 10px 16px;
+      font: 700 14px "Barlow", system-ui, sans-serif;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
+      z-index: 12; display: none; text-align: center; max-width: calc(100vw - 24px);
+    }
+    #toast.show { display: block; }
+
+    #loading {
+      position: fixed; inset: 0; display: grid; place-items: center;
+      background: #0e1a24; font-size: 16px; font-weight: 600; z-index: 20;
+      text-align: center; padding: 20px;
+    }
+
+    @media (max-width: 720px) {
+      .hud-btn, .hud-pill, .hud-link { padding: 6px 9px; font-size: 12px; }
+      .hud-search input { width: 112px; font-size: 12px; }
+      .status-box { font-size: 11.5px; max-width: calc(100vw - 155px); }
+    }
+  </style>
+</head>
+<body>
+  <div id="loading">Loading Follower City...</div>
+  <canvas id="gl"></canvas>
+
+  <div class="hud-top">
+    <div class="hud-pill hud-brand">FOLLOWER CITY</div>
+    <button class="hud-btn active" id="btn-spawn" type="button">Square</button>
+    <button class="hud-btn" id="btn-street" type="button">Houses</button>
+    <button class="hud-btn" id="btn-beach" type="button">Beach (100)</button>
+    <button class="hud-btn" id="btn-hill" type="button">Hill (500)</button>
+    <button class="hud-btn" id="btn-park" type="button">Park (1k)</button>
+    <button class="hud-btn" id="btn-bird" type="button">Map</button>
+
+    <form class="hud-search" id="find-form">
+      <input id="find-input" type="text" placeholder="Find @name..." autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Find a follower house">
+      <button type="submit">Go</button>
+    </form>
+
+    <div class="hud-spacer"></div>
+    <button class="hud-btn" id="btn-districts" type="button">Preview Districts</button>
+    <button class="hud-btn" id="btn-night" type="button">Day</button>
+    <a class="hud-link" id="admin-link" href="/admin">Admin</a>
+  </div>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <div id="card" role="dialog" aria-label="Follower details">
+    <div class="card-head">
+      <div class="card-name" id="card-name"></div>
+      <button class="card-close" id="card-close" type="button" aria-label="Close">✕</button>
+    </div>
+    <div class="card-body">
+      <div class="card-row"><span>Joined</span><span id="card-joined"></span></div>
+      <div class="card-row"><span>Plot</span><span id="card-plot"></span></div>
+      <div class="card-row"><span>House style</span><span id="card-style"></span></div>
+    </div>
+  </div>
+
+  <div class="hud-bottom">
+    <div class="status-box" id="status-box">
+      <span class="live-dot" id="live-dot"></span><b id="status-count">Loading followers...</b><br>
+      <span><b>Walk:</b> WASD / Arrows • <b>Look:</b> drag • <b>Click a house</b> for its sign card.</span>
+    </div>
+    <div class="dpad" aria-label="Walk controls">
+      <span></span><button type="button" data-key="KeyW">▲</button><span></span>
+      <button type="button" data-key="KeyA">◀</button><button type="button" data-key="KeyS">▼</button><button type="button" data-key="KeyD">▶</button>
+    </div>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="city.js"></script>
+</body>
+</html>

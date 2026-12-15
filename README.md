@@ -14,7 +14,7 @@ Start with **[START-HERE.md](START-HERE.md)** for the full beginner setup and te
 | `docs/` | Data contract, game reference, troubleshooting guide, original brief. |
 | `tools/` | Offline test suites (Lua simulator, DB/RLS suite, Playwright website suite, cross-file consistency check) and `.rbxmx` / Vercel builders. |
 
-## Deploying the Admin Website on Vercel
+## Deploying on Vercel (Live 3D City + Admin Dashboard)
 
 This repository includes `vercel.json` and `tools/build/vercel_site.mjs` so you never have to commit real keys to GitHub:
 
@@ -22,7 +22,7 @@ This repository includes `vercel.json` and `tools/build/vercel_site.mjs` so you 
 2. Add two **Environment Variables** in Vercel:
    - `SUPABASE_URL` — your Supabase project URL (`https://...supabase.co`)
    - `SUPABASE_PUBLISHABLE_KEY` — your publishable key (`sb_publishable_...`, **never** a secret or `service_role` key)
-3. Click **Deploy** (Vercel automatically builds `2-admin-website/` into `dist-admin/`).
+3. Click **Deploy** (Vercel serves the **Live 3D City** at `/` and `/city`, and your private **Admin Dashboard** at `/admin`).
 4. Attach your custom domain under **Project Settings > Domains**.
 
 ## Running Offline Checks
