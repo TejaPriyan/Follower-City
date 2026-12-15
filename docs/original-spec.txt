@@ -1,0 +1,55 @@
+You are my senior Roblox + web developer and teacher. Build the complete project below for me. I am a beginner, so explain every step simply and give me complete, copy-paste-ready code with no placeholders and no "add your code here".
+
+## PROJECT: "Follower City"
+
+### The idea
+I run an Instagram account. When someone follows me, I want them to get their own house in a 3D Roblox city, with their name on it and their character standing outside. The city grows with my follower count.
+
+### How it works
+1. Someone follows me on Instagram.
+2. I open my admin website, type their Instagram name and their Roblox username, and click Add.
+3. Within about 30-60 seconds, the Roblox game automatically builds their house on the next free plot in the city map, with a name sign, and places their Roblox avatar next to it. I never open Roblox Studio to do this.
+4. Anyone can join the game, walk around the city, click houses to see who lives there, and see all characters in 3D.
+
+### Three parts to build
+
+**1. Database (Supabase, free tier)**
+- Table `followers`: id, display_name, roblox_username, roblox_user_id (nullable), house_style (int), plot_number (int), hidden (bool, default false), created_at.
+- Row Level Security: anyone can read non-hidden rows through a public view that exposes only what the game needs; only my logged-in admin account can insert, update or delete.
+- Give me the full SQL to paste into the Supabase SQL editor, plus steps to create the admin user.
+
+**2. Admin website (single-page HTML/CSS/JS, hosted free on Netlify or GitHub Pages)**
+- Login screen (Supabase Auth, email + password). Only I can access it.
+- Form: Instagram name, Roblox username (optional), house style (dropdown or "Random").
+- Bulk add: paste a list of names and add them all at once.
+- Table of all followers with search, edit, delete and a Hide/Show toggle.
+- Live counter of total followers and the next milestone.
+- Clean, modern design that works on my phone.
+
+**3. Roblox game (Luau)**
+- Map: a city with a grid or spiral of pre-made plots on streets, starting with 100 plots and a script that can add more plots automatically in rings when the city fills up. Early followers get the center ("Old Town"), and new ones fill outward.
+- Houses: a script that builds 6 different house styles using Parts, so I don't need to model anything. Each house has a door, windows that glow at night, a garden, and a name sign (BillboardGui or SurfaceGui) showing the follower's name.
+- Auto-sync: a server Script that calls the Supabase REST API with HttpService every 30-60 seconds (handle rate limits). It adds new houses, updates edited ones, and removes deleted or hidden ones without restarting the server.
+- Characters: if a Roblox username is given, resolve it to a UserId, load their real avatar (HumanoidDescription), and place it as an NPC next to the house with an idle animation. If the username is missing or invalid, use a default character. Cache avatars and wrap every external call in pcall.
+- Click a house to see a small panel: name, date joined, plot number.
+- When a player joins whose Roblox username matches a follower, spawn them near their own house and highlight it.
+- Milestone districts at 100, 500 and 1000 followers (beach, hill, park) that unlock automatically.
+- Day/night cycle, ambient music slot, and a big board in the city center showing total followers.
+- Performance: keep parts anchored and low-count, use StreamingEnabled, and make sure 500+ houses still run on mobile.
+
+### Rules
+- Keep the Supabase service key private. The game and website may only use the anon key with Row Level Security set up correctly.
+- Only show Instagram names, never real names or other personal data. Include a Hide button so I can remove anyone who asks.
+- Use only features that work in current Roblox Studio and Luau.
+
+### How to deliver
+Work in phases. Wait for me to say "next" before starting each phase.
+- **Phase 0:** Show the full file/folder structure and a short checklist of the accounts I need to create (Supabase, Netlify or GitHub, Roblox) with exact steps.
+- **Phase 1:** Database SQL and the admin website. Include how to deploy it and test it.
+- **Phase 2:** Roblox Studio setup (where to put each script, how to enable HTTP requests in Game Settings, how to publish) and the plot, house and sync scripts.
+- **Phase 3:** Characters, click panel, player spawn and milestone districts.
+- **Phase 4:** Polish, optimization, a testing checklist and a troubleshooting guide for common errors.
+
+After each phase, tell me exactly how to test that it works before moving on.
+
+Start with Phase 0 now. If you need to ask me anything, ask at most 3 short questions and otherwise choose sensible defaults.

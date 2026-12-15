@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#0D5C45">
+  <title>Follower City admin</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700&display=swap">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <!-- Shown when config.js still has the starter text, or the Supabase library didn't load -->
+  <main id="setup-error" class="narrow" hidden>
+    <section class="sign sign-small" aria-labelledby="setup-title">
+      <h1 id="setup-title" class="sign-title">Setup needed</h1>
+    </section>
+    <p id="setup-message" class="setup-message"></p>
+  </main>
+
+  <!-- Sign in -->
+  <main id="login-view" class="narrow" hidden>
+    <section class="sign sign-small" aria-labelledby="login-title">
+      <h1 id="login-title" class="sign-title">Follower City</h1>
+      <p class="sign-sub">Admin sign-in</p>
+    </section>
+    <form id="login-form" class="panel stack" autocomplete="on" novalidate>
+      <div class="field">
+        <label for="login-email">Email</label>
+        <input id="login-email" name="email" type="email" autocomplete="username" inputmode="email" required>
+      </div>
+      <div class="field">
+        <label for="login-password">Password</label>
+        <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+      </div>
+      <p id="login-error" class="form-error" role="alert" hidden></p>
+      <button id="login-submit" class="btn btn-primary" type="submit">Sign in</button>
+    </form>
+  </main>
+
+  <!-- The admin app -->
+  <div id="app-view" hidden>
+    <header class="topbar">
+      <p class="wordmark">Follower City admin</p>
+      <div class="topbar-actions">
+        <button id="refresh-btn" class="btn btn-quiet" type="button">Refresh</button>
+        <button id="signout-btn" class="btn btn-quiet" type="button">Sign out</button>
+      </div>
+    </header>
+
+    <main class="shell">
+
+      <section class="sign sign-counter" aria-label="Follower count">
+        <div class="counter">
+          <p class="counter-label">Followers in the city</p>
+          <p id="count-number" class="counter-number" aria-live="polite">0</p>
+          <p id="count-note" class="counter-note"></p>
+        </div>
+        <div class="milestone">
+          <p id="milestone-text" class="milestone-text"></p>
+          <div id="milestone-track" class="track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Progress to the next district">
+            <div id="milestone-bar" class="track-fill"></div>
+          </div>
+        </div>
+      </section>
+
+      <div class="columns">
+
+        <aside class="forms">
+          <form id="add-form" class="panel stack" novalidate>
+            <h2>Add a follower</h2>
+            <div class="field">
+              <label for="add-name">Instagram name</label>
+              <input id="add-name" name="name" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="200" placeholder="sunny.days">
+              <p class="hint">Letters, numbers, dots and underscores. A pasted profile link works too.</p>
+            </div>
+            <div class="field">
+              <label for="add-roblox">Roblox username <span class="optional">(optional)</span></label>
+              <input id="add-roblox" name="roblox" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="40">
+              <p class="hint">Only if they gave it to you. Their avatar will stand by the house.</p>
+            </div>
+            <div class="field">
+              <label for="add-style">House style</label>
+              <select id="add-style" name="style"></select>
+            </div>
+            <p id="add-error" class="form-error" role="alert" hidden></p>
+            <button id="add-submit" class="btn btn-primary" type="submit">Add follower</button>
+          </form>
+
+          <form id="bulk-form" class="panel stack" novalidate>
+            <h2>Add many at once</h2>
+            <div class="field">
+              <label for="bulk-text">Instagram names, one per line</label>
+              <textarea id="bulk-text" name="bulk" rows="6" autocapitalize="none" spellcheck="false"></textarea>
+            </div>
+            <label class="check" for="bulk-reverse">
+              <input id="bulk-reverse" type="checkbox">
+              <span>The first name in my list is the newest follower</span>
+            </label>
+            <p class="hint">Instagram lists newest followers first. Tick this if you copied from there, so the oldest follower gets the plot closest to Old Town.</p>
+            <p id="bulk-preview" class="preview" aria-live="polite">Paste your list above.</p>
+            <button id="bulk-submit" class="btn btn-primary" type="submit" disabled>Add followers</button>
+          </form>
+        </aside>
+
+        <section class="registry-area" aria-labelledby="registry-title">
+          <h2 id="registry-title">Everyone in the city</h2>
+          <p class="hint registry-hint">Hide takes a house out of the city and keeps the record. Delete removes it for good and frees the plot.</p>
+
+          <div class="controls">
+            <div class="field grow">
+              <label for="search">Search</label>
+              <input id="search" type="search" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Instagram name, Roblox name or plot number">
+            </div>
+            <div class="field">
+              <label for="filter">Show</label>
+              <select id="filter">
+                <option value="all">Everyone</option>
+                <option value="visible">In the city</option>
+                <option value="hidden">Hidden</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="sort">Order</label>
+              <select id="sort">
+                <option value="newest">Newest first</option>
+                <option value="oldest">Oldest first</option>
+                <option value="name">Name A to Z</option>
+              </select>
+            </div>
+          </div>
+
+          <p id="result-line" class="result-line" aria-live="polite"></p>
+
+          <table id="registry" class="registry">
+            <thead>
+              <tr>
+                <th scope="col">Plot</th>
+                <th scope="col">Instagram name</th>
+                <th scope="col">House</th>
+                <th scope="col">Joined</th>
+                <th scope="col">Status</th>
+                <th scope="col">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="registry-body"></tbody>
+          </table>
+
+          <p id="empty-note" class="empty-note" hidden></p>
+          <button id="more-btn" class="btn btn-secondary more" type="button" hidden>Show more</button>
+        </section>
+
+      </div>
+    </main>
+  </div>
+
+  <dialog id="edit-dialog" aria-labelledby="edit-title">
+    <form id="edit-form" class="stack" novalidate>
+      <h2 id="edit-title">Edit follower</h2>
+      <p id="edit-plot" class="hint"></p>
+      <div class="field">
+        <label for="edit-name">Instagram name</label>
+        <input id="edit-name" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="200">
+      </div>
+      <div class="field">
+        <label for="edit-roblox">Roblox username <span class="optional">(optional)</span></label>
+        <input id="edit-roblox" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="40">
+      </div>
+      <div class="field">
+        <label for="edit-roblox-id">Roblox user ID <span class="optional">(optional)</span></label>
+        <input id="edit-roblox-id" type="text" inputmode="numeric" autocomplete="off" maxlength="100">
+        <p class="hint">The number in their profile address: roblox.com/users/<strong>12345</strong>/profile. Use it if the username lookup ever fails or they change their username.</p>
+      </div>
+      <div class="field">
+        <label for="edit-style">House style</label>
+        <select id="edit-style"></select>
+      </div>
+      <p id="edit-error" class="form-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button id="edit-cancel" class="btn btn-secondary" type="button">Cancel</button>
+        <button id="edit-save" class="btn btn-primary" type="submit">Save changes</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"
+          integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV"
+          crossorigin="anonymous"></script>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

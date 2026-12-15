@@ -1,0 +1,23 @@
+# pictures and data made by the optional preview tools
+tools/render/*.json
+tools/render/*.png
+
+# editor and system files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# never commit real keys or the owner's filled-in copies of the config files
+*.secret
+.env
+.env.*
+0-notes.txt
+
+# build outputs and local tool state
+dist-admin/
+.vercel/
+node_modules/
+
+# screenshots from the website test
+tools/web-tests/shots/

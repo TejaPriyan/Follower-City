@@ -1,0 +1,5045 @@
+<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">
+	<Meta name="ExplicitAutoJoints">true</Meta>
+	<External>null</External>
+	<External>nil</External>
+	<Item class="Script" referent="RBXD21120FDB6BA569BA77DB505C7B09094">
+		<Properties>
+			<bool name="Disabled">false</bool>
+			<string name="Name">Main</string>
+			<ProtectedString name="Source"><![CDATA[--[[
+FOLLOWER CITY  -  Main
+TYPE: Script      NAME: Main      PARENT: ServerScriptService
+
+The starting point. It builds the empty city, then keeps it in step with your
+Supabase list of followers, and switches on the characters, the click card,
+the "start at your own house" feature, the milestone districts, the day and night,
+the big follower board, the music and the speed-test tools.
+The other scripts live INSIDE this one:
+  Config, Util, SupabaseClient, CityLayout, HouseBuilder, FollowerSync,
+  HouseInteraction, Characters, PlayerHomes, Districts,
+  DayNight, FollowerBoard, ClientSettings, StressTest
+and the screen script  FollowerCityGui  (with its LocalScript  CityClient  inside).
+]]
+
+local Workspace = game:GetService("Workspace")
+
+local Config = require(script.Config)
+local Util = require(script.Util)
+local Client = require(script.SupabaseClient)
+local CityLayout = require(script.CityLayout)
+local HouseBuilder = require(script.HouseBuilder)
+local FollowerSync = require(script.FollowerSync)
+local HouseInteraction = require(script.HouseInteraction)
+local Characters = require(script.Characters)
+local PlayerHomes = require(script.PlayerHomes)
+local Districts = require(script.Districts)
+local DayNight = require(script.DayNight)
+local FollowerBoard = require(script.FollowerBoard)
+local ClientSettings = require(script.ClientSettings)
+local StressTest = require(script.StressTest)
+
+Util.log("Follower City is starting...")
+
+-- 1) The city brings its own ground and spawn point, so remove the template's.
+for _, child in ipairs(Workspace:GetChildren()) do
+	if child.Name == "Baseplate" or child:IsA("SpawnLocation") then
+		child:Destroy()
+	end
+end
+
+-- 2) Streets, town square and the empty plots.
+CityLayout.init()
+
+-- 3) The sun and moon move. Windows and street lamps glow when the clock says it is night.
+DayNight.start()
+HouseBuilder.watchClock()
+
+-- 4) Switch on the features that react to followers. They must be switched on BEFORE
+--    FollowerSync.start(), because they listen for the houses it builds.
+HouseInteraction.init() -- click a house or character: info card. Also gives players the screen script.
+Characters.init() -- a character next to every house
+PlayerHomes.init() -- followers start next to their own house, which glows
+Districts.init() -- beach / hill / park at 100 / 500 / 1000 followers
+FollowerBoard.init() -- the big follower board above the town square, and the "Welcome, @name!" messages
+StressTest.init() -- a loud reminder while Config.FakeFollowers (the speed test) is on
+ClientSettings.init() -- music and the stats box: tells the players' screens what to do
+
+-- 5) Start loading followers (only if the two Supabase values in Config are filled in).
+local ready, problem = Client.checkConfig()
+if not ready then
+	Util.warn(problem)
+	Util.warn("The empty city is built, but no followers can load until this is fixed. Fix it, then press Play again.")
+	return
+end
+
+FollowerSync.start()
+Util.log(string.format("Checking Supabase about every %d seconds.", math.floor(Util.number(Config.SyncIntervalSeconds, 45, 30, 60) + 0.5)))
+]]></ProtectedString>
+		</Properties>
+		<Item class="ModuleScript" referent="RBXD890EE60A67E545D9F6AD073ABEBD82B">
+			<Properties>
+				<string name="Name">Config</string>
+				<ProtectedString name="Source"><![CDATA[--[[
+FOLLOWER CITY  -  Config
+TYPE: ModuleScript      NAME: Config      PARENT: Main (the Script inside ServerScriptService)
+
+This is the ONLY script you ever need to edit.
+Change the two Supabase values in section 1. Leave everything else as it is.
+]]
+
+local Config = {}
+
+----------------------------------------------------------------------
+-- 1) YOUR TWO SUPABASE VALUES (you saved them in 0-notes.txt)
+--    Keep the quote marks. Use the PUBLISHABLE key only.
+--    NEVER paste a "secret" or "service_role" key anywhere in this game.
+----------------------------------------------------------------------
+Config.SupabaseUrl = "PASTE-YOUR-PROJECT-URL-HERE"                 -- looks like https://abcdefghijkl.supabase.co
+Config.SupabasePublishableKey = "PASTE-YOUR-PUBLISHABLE-KEY-HERE"  -- looks like sb_publishable_xxxxxxxx
+
+----------------------------------------------------------------------
+-- 2) HOW OFTEN THE GAME LOOKS FOR CHANGES (seconds, allowed range 30 to 60)
+----------------------------------------------------------------------
+Config.SyncIntervalSeconds = 45
+
+----------------------------------------------------------------------
+-- 3) THE CITY (the defaults are good, change them later if you like)
+----------------------------------------------------------------------
+Config.StartingPlots = 100    -- the city starts with at least this many plots (rounded up to whole rings)
+Config.PlotsAhead = 20        -- a new ring of plots is added when fewer than this many free plots are left
+Config.OldTownRings = 2       -- the first 2 rings around the center are "Old Town" (cobblestone sidewalks)
+Config.LotSize = 40           -- width of each lawn, in studs
+Config.SidewalkWidth = 2      -- sidewalk around each lawn
+Config.StreetWidth = 12       -- width of the streets between plots
+Config.OuterMargin = 160      -- grass around the outside of the city
+Config.SignPrefix = "@"       -- shown before each name on the signs ("" for no prefix)
+Config.WelcomeTitle = "FOLLOWER CITY"                  -- big text on the welcome sign in the town square
+Config.WelcomeLine = "Follow to get your own house!"  -- small text under it
+
+----------------------------------------------------------------------
+-- 4) CHARACTERS NEXT TO THE HOUSES
+----------------------------------------------------------------------
+Config.ShowCharacters = true             -- false = houses only, no characters
+Config.AvatarLoadsAtOnce = 2             -- how many Roblox avatars the server loads at the same time (1 to 4). Lower = gentler on Roblox
+Config.CharacterAnimationDistance = 160  -- characters further than this many studs from the camera stand still (saves battery on phones)
+Config.InfoPanelDistance = 200           -- how close a player must be to click a house or a character (in studs)
+
+----------------------------------------------------------------------
+-- 5) PLAYERS WHO ARE FOLLOWERS
+----------------------------------------------------------------------
+Config.SpawnAtOwnHouse = true            -- a player whose Roblox name matches a follower starts next to their own house
+Config.HighlightOwnHouse = true          -- ...and sees a glowing outline around it
+
+----------------------------------------------------------------------
+-- 6) MILESTONE DISTRICTS (they open by themselves when this many followers have a house)
+----------------------------------------------------------------------
+Config.BeachAt = 100
+Config.HillAt = 500
+Config.ParkAt = 1000
+Config.PretendFollowerCount = 0          -- TESTING ONLY: type 100, 500 or 1000 to open a district without that many followers. Set it back to 0 afterwards!
+
+----------------------------------------------------------------------
+-- 7) DAY AND NIGHT
+--    The sun and moon move by themselves. At night the windows and street lamps light up.
+----------------------------------------------------------------------
+Config.DayCycle = true        -- true = time passes. false = it stays at StartHour all the time
+Config.DayMinutes = 12        -- how many REAL minutes the day lasts (6 in the morning until 6 in the evening). 1 to 120
+Config.NightMinutes = 6       -- how many REAL minutes the night lasts (6 in the evening until 6 in the morning). 1 to 120
+Config.StartHour = 14         -- the time of day when the game starts: 0 to 24. 14 = 2 pm, 22 = 10 pm
+Config.BrighterNights = true  -- true = a soft blue glow at night, so players can still see the city. false = pitch dark
+
+----------------------------------------------------------------------
+-- 8) MUSIC (OPTIONAL)
+--    Paste the number (Asset ID) of a sound. How to find one is explained in the guide.
+--    Leave the quotes empty ("") for no music.
+----------------------------------------------------------------------
+Config.MusicId = ""           -- music for the daytime, for example "1234567890"
+Config.NightMusicId = ""      -- music for the night. Empty = the day music just keeps playing
+Config.MusicVolume = 0.3      -- 0 = silent, 1 = loud. Background music sounds nice around 0.2 to 0.4
+
+----------------------------------------------------------------------
+-- 9) THE BIG BOARD IN THE TOWN SQUARE
+----------------------------------------------------------------------
+Config.ShowBoard = true             -- the big board above the town square that counts your followers
+Config.BoardTitle = "FOLLOWERS"     -- the word above the number
+Config.WelcomeMessages = true       -- a short "Welcome, @name!" message for everybody when a new follower gets a house
+
+----------------------------------------------------------------------
+-- 10) SPEED AND TESTING
+----------------------------------------------------------------------
+Config.FakeFollowers = 0            -- TESTING ONLY: type 600 to add 600 pretend houses and see how your phone copes. Set it back to 0 afterwards!
+Config.ShowStats = false            -- true = a small box on the screen with the frame rate and how many houses are loaded
+Config.MobileAnimationFactor = 0.6  -- on phones and tablets the characters only move within this share of CharacterAnimationDistance (0.2 to 1)
+
+----------------------------------------------------------------------
+-- 11) BEHIND THE SCENES
+----------------------------------------------------------------------
+Config.BuildsPerStep = 4      -- houses built before the server takes a short breather
+Config.Debug = false          -- true = print a line every time the game checks Supabase
+
+return Config
+]]></ProtectedString>
+			</Properties>
+		</Item>
+		<Item class="ModuleScript" referent="RBXDEB84B9FCC2A5D3BA869312894A6F39E">
+			<Properties>
+				<string name="Name">Util</string>
+				<ProtectedString name="Source"><![CDATA[--[[
+FOLLOWER CITY  -  Util
+TYPE: ModuleScript      NAME: Util      PARENT: Main (the Script inside ServerScriptService)
+
+Small helpers that the other scripts share. You never need to edit this one.
+]]
+
+local CollectionService = game:GetService("CollectionService")
+local Workspace = game:GetService("Workspace")
+
+local Util = {}
+
+local MONTHS = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" }
+local SMALL_PART = 2.5 -- parts no bigger than this (in studs, in every direction) do not cast a shadow
+
+function Util.log(...)
+	print("[Follower City]", ...)
+end
+
+function Util.warn(...)
+	warn("[Follower City]", ...)
+end
+
+-- Seconds on the real clock (with fractions). Used for "not more than once per second" rules.
+function Util.now()
+	local ok, seconds = pcall(function()
+		return Workspace:GetServerTimeNow()
+	end)
+	if ok and type(seconds) == "number" then
+		return seconds
+	end
+	return os.time()
+end
+
+-- Looks up a material by name; uses the fallback if this Studio version does not have it.
+function Util.material(name, fallbackName)
+	local ok, item = pcall(function()
+		return Enum.Material[name]
+	end)
+	if ok and item then
+		return item
+	end
+	return Enum.Material[fallbackName]
+end
+
+-- The same follower always gets the same "random" choices (colors, tree spots),
+-- on every server. Plain whole-number math keeps the answer identical everywhere.
+function Util.rand(seed, salt, count)
+	local x = ((math.floor(seed) % 2147483647) * 48271 + salt * 69621 + 12345) % 2147483647 -- every product stays below 2^53, so the result is exact
+	x = (x * 48271) % 2147483647
+	x = (x * 48271) % 2147483647
+	return (x % count) + 1
+end
+
+function Util.pick(list, seed, salt)
+	return list[Util.rand(seed, salt, #list)]
+end
+
+-- "2026-11-22T10:15:30.123+00:00"  ->  "Nov 22, 2026"
+function Util.formatDate(iso)
+	if type(iso) ~= "string" then
+		return ""
+	end
+	local y, m, d = string.match(iso, "^(%d%d%d%d)%-(%d%d)%-(%d%d)")
+	if not y then
+		return ""
+	end
+	local month = MONTHS[tonumber(m)]
+	local day = tonumber(d)
+	if not month or not day or day < 1 or day > 31 then
+		return ""
+	end
+	return string.format("%s %d, %s", month, day, y)
+end
+
+function Util.tag(instance, tagName)
+	CollectionService:AddTag(instance, tagName)
+end
+
+-- 1234567 -> "1,234,567"
+function Util.formatNumber(value)
+	local text = tostring(math.floor(Util.number(value, 0, -1e15, 1e15)))
+	while true do
+		local replaced
+		text, replaced = string.gsub(text, "^(-?%d+)(%d%d%d)", "%1,%2")
+		if replaced == 0 then
+			return text
+		end
+	end
+end
+
+-- Reads a setting from Config and keeps it inside a sensible range. A wrong value (a word, an empty
+-- space, a huge number) falls back to the default, so a typo in Config can never break the game.
+function Util.number(value, default, minimum, maximum)
+	local number = tonumber(value)
+	if number == nil or number ~= number or number == math.huge or number == -math.huge then
+		number = default
+	end
+	return math.clamp(number, minimum, maximum)
+end
+
+-- The few settings that the players' own screens need (music, the stats box, how many houses there are).
+-- They live in one folder in ReplicatedStorage. Nothing private is ever put there.
+local settingsFolder = nil
+function Util.publicSettings()
+	if settingsFolder and settingsFolder.Parent then
+		return settingsFolder
+	end
+	local storage = game:GetService("ReplicatedStorage")
+	settingsFolder = storage:FindFirstChild("FollowerCitySettings")
+	if not settingsFolder then
+		settingsFolder = Instance.new("Folder")
+		settingsFolder.Name = "FollowerCitySettings"
+		settingsFolder.Parent = storage
+	end
+	return settingsFolder
+end
+
+-- Makes one anchored Part. spec fields:
+--   name, size, cframe, color, material, shape, transparency,
+--   collide (true = solid, default false), shadow (false = no shadow), query (false = ignore raycasts)
+function Util.part(parent, spec)
+	local p = Instance.new("Part")
+	p.Name = spec.name or "Part"
+	p.Anchored = true
+	if spec.shape then
+		p.Shape = spec.shape -- set the shape first, then the size
+	end
+	p.Size = spec.size
+	p.CFrame = spec.cframe
+	p.Color = spec.color or Color3.fromRGB(200, 200, 200)
+	p.Material = spec.material or Enum.Material.SmoothPlastic
+	p.Transparency = spec.transparency or 0
+	p.CanCollide = (spec.collide == true)
+	p.CanTouch = false
+	if spec.query == false then
+		p.CanQuery = false
+	end
+	-- Very small parts (flowers, knobs, window bars) do not need a shadow. Leaving it out saves work, especially on phones.
+	local size = spec.size
+	if spec.shadow == false or (spec.shadow == nil and math.max(size.X, size.Y, size.Z) <= SMALL_PART) then
+		p.CastShadow = false
+	end
+	p.Parent = parent
+	return p
+end
+
+-- Puts text on one face of a part (a sign). lines is a list like
+--   { { text = "@kai", height = 0.6 }, { text = "small print", height = 0.25 } }
+-- height = share of the sign's height (all heights together should stay under 0.85).
+function Util.signText(part, lines, face, canvasWidth, canvasHeight)
+	local gui = Instance.new("SurfaceGui")
+	gui.Name = "SignText"
+	gui.Face = face or Enum.NormalId.Front
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
+	gui.CanvasSize = Vector2.new(canvasWidth or 800, canvasHeight or 260)
+	gui.LightInfluence = 0
+	gui.AlwaysOnTop = false
+	pcall(function()
+		gui.MaxDistance = 140 -- far-away signs are not drawn (this property is newer, so it is wrapped in pcall)
+	end)
+
+	local frame = Instance.new("Frame")
+	frame.Name = "Border"
+	frame.BackgroundTransparency = 1
+	frame.Size = UDim2.fromScale(0.97, 0.9)
+	frame.Position = UDim2.fromScale(0.015, 0.05)
+	frame.Parent = gui
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Color3.fromRGB(255, 255, 255)
+	stroke.Thickness = 8
+	stroke.Parent = frame
+
+	local total = 0.04 * (#lines - 1)
+	for _, line in ipairs(lines) do
+		total = total + line.height
+	end
+	local top = (1 - total) / 2 -- centers the text block on the sign
+	for index, line in ipairs(lines) do
+		local label = Instance.new("TextLabel")
+		label.Name = "Line" .. tostring(index)
+		label.BackgroundTransparency = 1
+		label.Size = UDim2.fromScale(0.88, line.height)
+		label.Position = UDim2.fromScale(0.06, top)
+		label.Text = tostring(line.text or "")
+		label.TextScaled = true
+		label.Font = Enum.Font.GothamBold
+		label.TextColor3 = line.color or Color3.fromRGB(255, 255, 255)
+		label.Parent = gui
+		top = top + line.height + 0.04
+	end
+
+	gui.Parent = part
+	return gui
+end
+
+return Util
+]]></ProtectedString>
+			</Properties>
+		</Item>
+		<Item class="ModuleScript" referent="RBX2714E99E3FD25C919C191207860EC123">
+			<Properties>
+				<string name="Name">SupabaseClient</string>
+				<ProtectedString name="Source"><![CDATA[--[[
+FOLLOWER CITY  -  SupabaseClient
+TYPE: ModuleScript      NAME: SupabaseClient      PARENT: Main (the Script inside ServerScriptService)
+
+Reads your followers from Supabase. It only ever READS, and it only uses the
+publishable key, so the database rules (Row Level Security) stay in charge.
+You never need to edit this one.
+]]
+
+local HttpService = game:GetService("HttpService")
+local Config = require(script.Parent.Config)
+local Util = require(script.Parent.Util)
+
+local Client = {}
+
+local PAGE_SIZE = 1000 -- Supabase sends at most 1000 rows per request
+local MAX_PAGES = 50
+local COLUMNS = "id,display_name,roblox_username,roblox_user_id,house_style,plot_number,created_at"
+local BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+----------------------------------------------------------------------
+-- helpers
+----------------------------------------------------------------------
+local function base64Decode(text)
+	text = string.gsub(text, "%-", "+")
+	text = string.gsub(text, "_", "/")
+	text = string.gsub(text, "[^%w%+/]", "")
+	local out, bits, count = {}, 0, 0
+	for i = 1, #text do
+		local index = string.find(BASE64, string.sub(text, i, i), 1, true)
+		if index then
+			bits = bits * 64 + (index - 1)
+			count = count + 6
+			if count >= 8 then
+				count = count - 8
+				local divisor = 2 ^ count
+				local byte = math.floor(bits / divisor)
+				bits = bits - byte * divisor
+				out[#out + 1] = string.char(byte)
+			end
+		end
+	end
+	return table.concat(out)
+end
+
+-- True when the key is a "secret" or "service_role" key, which must never be used in a game.
+local function looksLikeSecretKey(key)
+	if string.sub(key, 1, 10) == "sb_secret_" then
+		return true
+	end
+	if string.sub(key, 1, 3) == "eyJ" then
+		local payload = string.match(key, "^[%w%-_]+%.([%w%-_]+)%.")
+		if payload and string.find(base64Decode(payload), "service_role", 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
+local function readSettings()
+	local url = tostring(Config.SupabaseUrl or "")
+	url = string.gsub(url, "%s+", "")
+	url = string.gsub(url, "/+$", "")
+	url = string.gsub(url, "/rest/v1$", "")
+	local key = string.gsub(tostring(Config.SupabasePublishableKey or ""), "%s+", "")
+	return url, key
+end
+
+local function failure(kind, message, status, retryAfter)
+	return { ok = false, kind = kind, message = message, status = status or 0, retryAfter = retryAfter }
+end
+
+local function headerValue(headers, wanted)
+	if type(headers) ~= "table" then
+		return nil
+	end
+	for name, value in pairs(headers) do
+		if string.lower(tostring(name)) == wanted then
+			return value
+		end
+	end
+	return nil
+end
+
+local function explainThrown(err)
+	local text = tostring(err)
+	local lower = string.lower(text)
+	if string.find(lower, "not enabled", 1, true) or string.find(lower, "enable via game settings", 1, true) then
+		return failure(
+			"http_off",
+			'Web requests are switched OFF for this game. In Studio open File > Experience Settings > Security, '
+				.. 'turn ON "Allow HTTP Requests", click Save, then stop the test and press Play again.'
+		)
+	end
+	if string.find(lower, "timed out", 1, true) or string.find(lower, "timedout", 1, true) then
+		return failure("network", "Supabase did not answer in time. The game will try again.")
+	end
+	return failure("network", "Could not reach Supabase (" .. text .. "). Check SupabaseUrl in Config.")
+end
+
+local function explainStatus(status, bodyText, what)
+	local detail = ""
+	local ok, decoded = pcall(function()
+		return HttpService:JSONDecode(bodyText)
+	end)
+	if ok and type(decoded) == "table" and type(decoded.message) == "string" then
+		detail = " Supabase says: " .. string.sub(decoded.message, 1, 160)
+	end
+	if status == 401 or status == 403 then
+		return failure(
+			"auth",
+			"Supabase refused the key (HTTP " .. status .. "). Check that SupabasePublishableKey in Config is the "
+				.. "PUBLISHABLE key and that you copied all of it." .. detail,
+			status
+		)
+	elseif status == 404 then
+		return failure(
+			"missing",
+			"Supabase could not find '" .. what .. "' (HTTP 404). Run the SQL files from the 1-database folder in "
+				.. "Supabase > SQL Editor (in order) and check SupabaseUrl in Config." .. detail,
+			status
+		)
+	elseif status == 429 then
+		return failure("rate", "Supabase says we are asking too often (HTTP 429). Slowing down." .. detail, status)
+	elseif status >= 500 then
+		return failure("server", "Supabase had a problem on its side (HTTP " .. status .. "). Trying again later." .. detail, status)
+	end
+	return failure("other", "Supabase did not accept the request (HTTP " .. status .. ")." .. detail, status)
+end
+
+----------------------------------------------------------------------
+-- public functions
+----------------------------------------------------------------------
+
+-- Returns true, or false plus a message that says exactly what to fix.
+function Client.checkConfig()
+	local url, key = readSettings()
+	if url == "" or string.find(url, "PASTE", 1, true) then
+		return false, "Open Main > Config and paste your Supabase project URL (it looks like https://abcdefghijkl.supabase.co)."
+	end
+	if not string.match(url, "^https://[%w%-%.]+$") then
+		return false, "SupabaseUrl in Config must start with https:// and contain only the project address, like https://abcdefghijkl.supabase.co"
+	end
+	if key == "" or string.find(key, "PASTE", 1, true) then
+		return false, "Open Main > Config and paste your Supabase PUBLISHABLE key (it starts with sb_publishable_)."
+	end
+	if looksLikeSecretKey(key) then
+		return false, "STOP: the key in Config is a SECRET key. Never put it in a game. Go to Supabase > Project Settings > API Keys, copy the PUBLISHABLE key instead, and delete the secret key from Config."
+	end
+	return true
+end
+
+-- Becomes true if Roblox ever refuses to pass our "apikey" header on. Then the (public) key
+-- travels inside the web address instead, which Supabase accepts too.
+local keyInUrl = false
+
+local function headerWasLost(sent, response)
+	if not sent then
+		local lower = string.lower(tostring(response))
+		return string.find(lower, "header", 1, true) ~= nil and string.find(lower, "not enabled", 1, true) == nil
+	end
+	if type(response) == "table" and tonumber(response.StatusCode) == 401 then
+		return string.find(string.lower(tostring(response.Body or "")), "no api key", 1, true) ~= nil
+	end
+	return false
+end
+
+local function request(pathAndQuery, what)
+	local url, key = readSettings()
+	local web = url .. pathAndQuery
+	local headers = { ["Accept"] = "application/json" }
+	if keyInUrl then
+		web = web .. (string.find(pathAndQuery, "?", 1, true) and "&" or "?") .. "apikey=" .. HttpService:UrlEncode(key)
+	else
+		headers["apikey"] = key
+		if string.sub(key, 1, 3) == "eyJ" then
+			headers["Authorization"] = "Bearer " .. key -- old-style (JWT) keys also need this header
+		end
+	end
+
+	local sent, response = pcall(function()
+		return HttpService:RequestAsync({ Url = web, Method = "GET", Headers = headers })
+	end)
+	if not keyInUrl and headerWasLost(sent, response) then
+		keyInUrl = true
+		Util.log("Roblox did not pass the apikey header on, so the key is now sent inside the web address instead. That is fine for a publishable key.")
+		return request(pathAndQuery, what)
+	end
+	if not sent then
+		return explainThrown(response)
+	end
+	if type(response) ~= "table" then
+		return failure("network", "The web request returned nothing.")
+	end
+	if response.Success ~= true then
+		local result = explainStatus(tonumber(response.StatusCode) or 0, response.Body, what)
+		local wait = tonumber(headerValue(response.Headers, "retry-after"))
+		if wait then
+			result.retryAfter = wait
+		end
+		return result
+	end
+
+	local parsed, value = pcall(function()
+		return HttpService:JSONDecode(response.Body)
+	end)
+	local isList = parsed and type(value) == "table"
+	if isList then
+		for key in pairs(value) do
+			if type(key) ~= "number" then
+				isList = false -- an object like {"message": ...} is not a list of rows
+				break
+			end
+		end
+	end
+	if not isList then
+		return failure("other", "Supabase sent something that is not a list. Is SupabaseUrl your project address?", response.StatusCode)
+	end
+	return { ok = true, status = response.StatusCode, data = value }
+end
+
+-- Tiny request (a few bytes): "has anything changed?" Needs 1-database/04-city-version.sql.
+-- Returns { version, total, maxPlot }  or  nil, problem
+function Client.fetchVersion()
+	local res = request("/rest/v1/public_city_version?select=total,max_plot,version", "public_city_version")
+	if not res.ok then
+		return nil, res
+	end
+	local row = res.data[1]
+	if type(row) ~= "table" or type(row.version) ~= "string" then
+		return nil, failure("other", "public_city_version answered in an unexpected shape.", res.status)
+	end
+	return { version = row.version, total = tonumber(row.total) or 0, maxPlot = tonumber(row.max_plot) or 0 }
+end
+
+-- Downloads every visible follower (page by page).  Returns a list of rows  or  nil, problem
+function Client.fetchFollowers()
+	local all = {}
+	local after = 0
+	for _ = 1, MAX_PAGES do
+		local path = "/rest/v1/public_followers?select=" .. COLUMNS
+			.. "&plot_number=gt." .. string.format("%d", after)
+			.. "&order=plot_number.asc&limit=" .. string.format("%d", PAGE_SIZE)
+		local res = request(path, "public_followers")
+		if not res.ok then
+			return nil, res
+		end
+		local rows = res.data
+		for _, row in ipairs(rows) do
+			all[#all + 1] = row
+		end
+		if #rows < PAGE_SIZE then
+			return all
+		end
+		local last = rows[#rows]
+		if type(last) ~= "table" or type(last.plot_number) ~= "number" then
+			return nil, failure("other", "A page of followers had no plot numbers.", res.status)
+		end
+		after = math.floor(last.plot_number)
+	end
+	Util.warn(string.format("Downloaded %d followers (the maximum in one sync). Followers beyond that are not shown.", #all))
+	return all
+end
+
+return Client
+]]></ProtectedString>
+			</Properties>
+		</Item>
+		<Item class="ModuleScript" referent="RBX267266B28F31566080C64CDEB42A7722">
+			<Properties>
+				<string name="Name">CityLayout</string>
+				<ProtectedString name="Source"><![CDATA[--[[
+FOLLOWER CITY  -  CityLayout
+TYPE: ModuleScript      NAME: CityLayout      PARENT: Main (the Script inside ServerScriptService)
+
+Builds the streets and the empty plots, and knows where every plot number lives.
+
+The plots form a square spiral around the town square:
+    plot 1 is right next to the square, so early followers live in "Old Town",
+    and every new follower gets a spot a little further out.
+Ring 1 holds plots 1-8, ring 2 holds 9-24, ring 3 holds 25-48 ... ring k holds 8k plots.
+When the city is nearly full, a whole new ring of plots is added automatically.
+
+You never need to edit this one.
+]]
+
+local Workspace = game:GetService("Workspace")
+
+local Config = require(script.Parent.Config)
+local Util = require(script.Parent.Util)
+
+local CityLayout = {}
+
+local LOT = Util.number(Config.LotSize, 40, 20, 200)
+local SIDEWALK = Util.number(Config.SidewalkWidth, 2, 0, 20)
+local STREET = Util.number(Config.StreetWidth, 12, 4, 60)
+local PAD = LOT + 2 * SIDEWALK -- lawn plus sidewalk
+local PITCH = PAD + STREET -- distance between two neighbouring plot centers
+local SIDEWALK_TOP = 0.4 -- height of the sidewalk surface
+local LAWN_TOP = 0.6 -- height of the lawn surface (houses stand on this)
+local MAX_PART = 2000 -- Roblox parts cannot be bigger than 2048 studs
+
+CityLayout.LotSize = LOT
+CityLayout.Pitch = PITCH
+CityLayout.LawnTop = LAWN_TOP
+CityLayout.SidewalkTop = SIDEWALK_TOP
+CityLayout.SpawnPosition = Vector3.new(0, SIDEWALK_TOP + 0.1, 12) -- where new players appear (the invisible CitySpawn)
+
+local ROAD = Color3.fromRGB(58, 60, 64)
+local GRASS_OUTER = Color3.fromRGB(96, 150, 84)
+local LAWN_A = Color3.fromRGB(112, 168, 92)
+local LAWN_B = Color3.fromRGB(104, 160, 86)
+local SIDEWALK_NEW = Color3.fromRGB(196, 196, 190)
+local SIDEWALK_OLD = Color3.fromRGB(172, 148, 120)
+local PLAZA = Color3.fromRGB(205, 190, 160)
+local SIGN_GREEN = Color3.fromRGB(13, 92, 69)
+local POST_WOOD = Color3.fromRGB(110, 78, 52)
+
+local rootFolder, groundFolder, plotsFolder, housesFolder
+local ringsBuilt = 0
+local infoCache = {}
+
+----------------------------------------------------------------------
+-- the spiral
+----------------------------------------------------------------------
+
+-- Which ring is plot n in?  (ring k ends at plot 4k(k+1))
+function CityLayout.ringOf(n)
+	if n < 1 then
+		return 1
+	end
+	local k = math.max(1, math.ceil((-1 + math.sqrt(1 + n)) / 2))
+	while 4 * k * (k + 1) < n do
+		k = k + 1
+	end
+	while k > 1 and 4 * (k - 1) * k >= n do
+		k = k - 1
+	end
+	return k
+end
+
+-- How many whole rings are needed to hold this many plots?
+function CityLayout.ringsForPlots(count)
+	local k = 0
+	while 4 * k * (k + 1) < count do
+		k = k + 1
+	end
+	return k
+end
+
+-- Grid cell (gx, gz) of plot n. The town square is cell (0, 0).
+function CityLayout.cellOf(n)
+	local k = CityLayout.ringOf(n)
+	local i = n - 4 * k * (k - 1) - 1 -- 0 .. 8k-1, position inside the ring
+	local side = math.floor(i / (2 * k))
+	local t = i - side * 2 * k
+	if side == 0 then
+		return k, -k + 1 + t
+	elseif side == 1 then
+		return k - 1 - t, k
+	elseif side == 2 then
+		return -k, k - 1 - t
+	end
+	return -k + 1 + t, -k
+end
+
+-- Houses face the town square: returns the direction (dx, dz) the front door looks.
+function CityLayout.facingOf(gx, gz)
+	if math.abs(gx) >= math.abs(gz) then
+		return (gx > 0) and -1 or 1, 0
+	end
+	return 0, (gz > 0) and -1 or 1
+end
+
+-- Everything a house needs to know about its plot.
+--   root  = a CFrame on the lawn, at the plot center, whose LookVector points at the street
+function CityLayout.plotInfo(n)
+	local cached = infoCache[n]
+	if cached then
+		return cached
+	end
+	local gx, gz = CityLayout.cellOf(n)
+	local dx, dz = CityLayout.facingOf(gx, gz)
+	local center = Vector3.new(gx * PITCH, 0, gz * PITCH)
+	local origin = center + Vector3.new(0, LAWN_TOP, 0)
+	local front = Vector3.new(dx, 0, dz)
+	local info = {
+		number = n,
+		ring = CityLayout.ringOf(n),
+		gx = gx,
+		gz = gz,
+		center = center,
+		front = front,
+		root = CFrame.lookAt(origin, origin + front),
+	}
+	infoCache[n] = info
+	return info
+end
+
+-- Where a player stands (feet position, looking at the house) when they arrive at plot n:
+-- on the sidewalk in front of the garden path.
+function CityLayout.homeStand(n)
+	local info = CityLayout.plotInfo(n)
+	local offset = CFrame.new(0, SIDEWALK_TOP - LAWN_TOP, -(LOT / 2 + SIDEWALK / 2))
+	return info.root * offset * CFrame.Angles(0, math.pi, 0)
+end
+
+function CityLayout.capacity()
+	return 4 * ringsBuilt * (ringsBuilt + 1)
+end
+
+function CityLayout.getRings()
+	return ringsBuilt
+end
+
+-- Half the width of the road area = how far the city reaches from the center, in studs.
+-- (The milestone districts sit just outside this edge.)
+function CityLayout.getHalfSize()
+	return ((2 * ringsBuilt + 1) * PITCH + STREET) / 2
+end
+
+function CityLayout.getHousesFolder()
+	return housesFolder
+end
+
+function CityLayout.getRoot()
+	return rootFolder
+end
+
+----------------------------------------------------------------------
+-- building the ground, the plots and the town square
+----------------------------------------------------------------------
+
+-- One big flat area, cut into pieces so no piece is larger than Roblox allows.
+local function tile(parent, name, sizeX, sizeZ, topY, thickness, color, material)
+	local nx = math.ceil(sizeX / MAX_PART)
+	local nz = math.ceil(sizeZ / MAX_PART)
+	local w = sizeX / nx
+	local d = sizeZ / nz
+	for ix = 1, nx do
+		for iz = 1, nz do
+			Util.part(parent, {
+				name = name,
+				size = Vector3.new(w, thickness, d),
+				cframe = CFrame.new(-sizeX / 2 + w * (ix - 0.5), topY - thickness / 2, -sizeZ / 2 + d * (iz - 0.5)),
+				color = color,
+				material = material,
+				collide = true,
+				shadow = false,
+			})
+		end
+	end
+end
+
+local function rebuildGround()
+	groundFolder:ClearAllChildren()
+	local cells = 2 * ringsBuilt + 1
+	local roadSide = cells * PITCH + STREET
+	local margin = Util.number(Config.OuterMargin, 160, 40, 1000)
+	local grassSide = roadSide + 2 * margin
+	tile(groundFolder, "Grass", grassSide, grassSide, -0.15, 2, GRASS_OUTER, Enum.Material.Grass)
+	tile(groundFolder, "Road", roadSide, roadSide, 0, 1, ROAD, Util.material("Asphalt", "Concrete"))
+end
+
+local function buildPad(n)
+	local info = CityLayout.plotInfo(n)
+	local oldTownRings = math.floor(Util.number(Config.OldTownRings, 2, 0, 20))
+	local oldTown = info.ring <= oldTownRings
+
+	local model = Instance.new("Model")
+	model.Name = string.format("Plot_%d", n)
+	model:SetAttribute("PlotNumber", n)
+	model:SetAttribute("Ring", info.ring)
+
+	Util.part(model, {
+		name = "Sidewalk",
+		size = Vector3.new(PAD, SIDEWALK_TOP, PAD),
+		cframe = CFrame.new(info.center.X, SIDEWALK_TOP / 2, info.center.Z),
+		color = oldTown and SIDEWALK_OLD or SIDEWALK_NEW,
+		material = oldTown and Enum.Material.Cobblestone or Enum.Material.Concrete,
+		collide = true,
+		shadow = false,
+	})
+	Util.part(model, {
+		name = "Lawn",
+		size = Vector3.new(LOT, LAWN_TOP - SIDEWALK_TOP, LOT),
+		cframe = CFrame.new(info.center.X, (LAWN_TOP + SIDEWALK_TOP) / 2, info.center.Z),
+		color = ((info.gx + info.gz) % 2 == 0) and LAWN_A or LAWN_B,
+		material = Enum.Material.Grass,
+		collide = true,
+		shadow = false,
+	})
+	model.Parent = plotsFolder
+end
+
+local function buildRing(k)
+	for i = 1, 8 * k do
+		buildPad(4 * k * (k - 1) + i)
+	end
+end
+
+local function buildPlaza()
+	local model = Instance.new("Model")
+	model.Name = "TownSquare"
+
+	Util.part(model, {
+		name = "Paving",
+		size = Vector3.new(PAD, SIDEWALK_TOP, PAD),
+		cframe = CFrame.new(0, SIDEWALK_TOP / 2, 0),
+		color = PLAZA,
+		material = Enum.Material.Cobblestone,
+		collide = true,
+		shadow = false,
+	})
+
+	-- Where new players appear (invisible). Players spawn facing the welcome sign.
+	local spawn = Instance.new("SpawnLocation")
+	spawn.Name = "CitySpawn"
+	spawn.Anchored = true
+	spawn.Size = Vector3.new(12, 0.2, 12)
+	spawn.CFrame = CFrame.new(CityLayout.SpawnPosition)
+	spawn.Transparency = 1
+	spawn.CanCollide = true
+	spawn.Neutral = true
+	spawn.Duration = 0
+	spawn.Parent = model
+
+	-- Welcome sign at the far side of the square, facing the spawn point.
+	for _, x in ipairs({ -7, 7 }) do
+		Util.part(model, {
+			name = "WelcomePost",
+			size = Vector3.new(0.7, 6, 0.7),
+			cframe = CFrame.new(x, SIDEWALK_TOP + 3, -12.5),
+			color = POST_WOOD,
+			material = Enum.Material.Wood,
+			collide = true,
+		})
+	end
+	local board = Util.part(model, {
+		name = "WelcomeBoard",
+		size = Vector3.new(18, 5, 0.5),
+		cframe = CFrame.lookAt(Vector3.new(0, 7, -12), Vector3.new(0, 7, -11)),
+		color = SIGN_GREEN,
+		collide = true,
+	})
+	-- The same words on both sides, so the sign reads well from behind too.
+	for _, side in ipairs({ Enum.NormalId.Front, Enum.NormalId.Back }) do
+		Util.signText(board, {
+			{ text = tostring(Config.WelcomeTitle or "FOLLOWER CITY"), height = 0.5 },
+			{ text = tostring(Config.WelcomeLine or ""), height = 0.24 },
+		}, side, 1080, 300)
+	end
+
+	model.Parent = rootFolder
+end
+
+----------------------------------------------------------------------
+-- public
+----------------------------------------------------------------------
+
+-- Adds whole rings of plots until there are at least `count` plots.
+-- Returns true when something new was built.
+function CityLayout.ensureCapacity(count)
+	local startingPlots = math.floor(Util.number(Config.StartingPlots, 100, 1, 10000))
+	local safeCount = math.floor(Util.number(count, 0, 0, 1000000))
+	local need = CityLayout.ringsForPlots(math.max(safeCount, startingPlots))
+	if need <= ringsBuilt then
+		return false
+	end
+	for k = ringsBuilt + 1, need do
+		buildRing(k)
+	end
+	ringsBuilt = need
+	rebuildGround()
+	return true
+end
+
+-- Builds the empty city: ground, town square, spawn point and the starting plots.
+function CityLayout.init()
+	local old = Workspace:FindFirstChild("FollowerCity")
+	if old then
+		old:Destroy()
+	end
+	ringsBuilt = 0
+	infoCache = {}
+
+	rootFolder = Instance.new("Folder")
+	rootFolder.Name = "FollowerCity"
+	groundFolder = Instance.new("Folder")
+	groundFolder.Name = "Ground"
+	groundFolder.Parent = rootFolder
+	plotsFolder = Instance.new("Folder")
+	plotsFolder.Name = "Plots"
+	plotsFolder.Parent = rootFolder
+	housesFolder = Instance.new("Folder")
+	housesFolder.Name = "Houses"
+	housesFolder.Parent = rootFolder
+
+	buildPlaza()
+	CityLayout.ensureCapacity(0)
+	rootFolder.Parent = Workspace
+	Util.log(string.format("City ready: %d plots (%d rings).", CityLayout.capacity(), ringsBuilt))
+end
+
+return CityLayout
+]]></ProtectedString>
+			</Properties>
+		</Item>
+		<Item class="ModuleScript" referent="RBX772838B235425DB0AF42F3F2AB95DDFA">
+			<Properties>
+				<string name="Name">HouseBuilder</string>
+				<ProtectedString name="Source"><![CDATA[--[[
+FOLLOWER CITY  -  HouseBuilder
+TYPE: ModuleScript      NAME: HouseBuilder      PARENT: Main (the Script inside ServerScriptService)
+
+Builds one house, out of plain Parts, for one follower:
+  6 styles, a door, windows that glow at night, a garden, a path, a street lamp and a name sign.
+Every house also gets an invisible spot called "NpcSpot" where the follower's
+character stands (the Characters script puts it there).
+
+You never need to edit this one.
+]]
+
+local CollectionService = game:GetService("CollectionService")
+local Lighting = game:GetService("Lighting")
+
+local Config = require(script.Parent.Config)
+local Util = require(script.Parent.Util)
+
+local HouseBuilder = {}
+
+HouseBuilder.STYLE_COUNT = 6
+HouseBuilder.STYLE_NAMES = { "Cozy cottage", "Modern box", "Townhouse", "Farmhouse", "Tall tower", "Seaside villa" }
+
+local V3 = Vector3.new
+local CF = CFrame.new
+local rgb = Color3.fromRGB
+local M = Enum.Material
+
+local WINDOW_TAG = "CityWindow"
+local LAMP_TAG = "CityLamp"
+local HOUSE_TAG = "FollowerHouse"
+
+local GLASS_DAY = rgb(150, 190, 215)
+local GLASS_NIGHT = rgb(255, 214, 120)
+local LAMP_DAY = rgb(226, 226, 212)
+local LAMP_NIGHT = rgb(255, 226, 150)
+local STONE = rgb(170, 168, 160)
+local WOOD = rgb(110, 78, 52)
+local TRUNK = rgb(112, 80, 56)
+local TRIM = rgb(244, 240, 230)
+local DARK = rgb(44, 46, 52)
+local GOLD = rgb(220, 180, 60)
+local BRICK = rgb(150, 80, 70)
+local SIGN_GREEN = rgb(13, 92, 69)
+local SOIL = rgb(88, 62, 44)
+local PATH_STONE = rgb(190, 186, 176)
+local GREENS = { rgb(70, 130, 70), rgb(86, 150, 76), rgb(58, 116, 84) }
+local FLOWERS = { rgb(235, 90, 110), rgb(255, 200, 60), rgb(250, 250, 250), rgb(170, 110, 220), rgb(255, 150, 60) }
+
+local isNight = false
+local nightToken = 0
+
+----------------------------------------------------------------------
+-- day / night look of windows and lamps
+----------------------------------------------------------------------
+local function styleWindow(part, night)
+	if night then
+		part.Material = M.Neon
+		part.Color = GLASS_NIGHT
+	else
+		part.Material = M.Glass
+		part.Color = GLASS_DAY
+	end
+end
+
+local function styleLamp(part, night)
+	if night then
+		part.Material = M.Neon
+		part.Color = LAMP_NIGHT
+	else
+		part.Material = M.SmoothPlastic
+		part.Color = LAMP_DAY
+	end
+end
+
+-- Switches every window and lamp in the city. Called by the clock watcher below.
+function HouseBuilder.setNight(night)
+	isNight = night
+	nightToken = nightToken + 1
+	local mine = nightToken
+	local count = 0
+	for _, part in ipairs(CollectionService:GetTagged(WINDOW_TAG)) do
+		if mine ~= nightToken then
+			return
+		end
+		if part.Parent then
+			styleWindow(part, isNight)
+		end
+		count = count + 1
+		if count % 300 == 0 then
+			task.wait()
+		end
+	end
+	for _, part in ipairs(CollectionService:GetTagged(LAMP_TAG)) do
+		if mine ~= nightToken then
+			return
+		end
+		if part.Parent then
+			styleLamp(part, isNight)
+		end
+		count = count + 1
+		if count % 300 == 0 then
+			task.wait()
+		end
+	end
+end
+
+-- For the districts: makes any part a street-lamp bulb that glows at night like all the others.
+function HouseBuilder.registerLamp(bulb)
+	Util.tag(bulb, LAMP_TAG)
+	styleLamp(bulb, isNight)
+end
+
+-- Looks at Lighting.ClockTime every 2 seconds: night is from 18:00 to 06:00.
+function HouseBuilder.watchClock()
+	task.spawn(function()
+		while true do
+			local hour = Lighting.ClockTime
+			local night = (hour < 6) or (hour >= 18)
+			if night ~= isNight then
+				HouseBuilder.setNight(night)
+			end
+			task.wait(2)
+		end
+	end)
+end
+
+----------------------------------------------------------------------
+-- building blocks. Everything is placed in the house's own coordinates:
+--   x = to the right, y = up, z = toward the BACK of the plot (the street is at -z).
+--   The lawn is 40 x 40, so x and z run from -20 to 20.
+----------------------------------------------------------------------
+local function box(c, name, sx, sy, sz, x, y, z, color, material, collide)
+	return Util.part(c.model, {
+		name = name,
+		size = V3(sx, sy, sz),
+		cframe = c.root * CF(x, y, z),
+		color = color,
+		material = material,
+		collide = collide,
+	})
+end
+
+-- A cylinder standing upright (Roblox cylinders lie on their side, so we turn them).
+local function cylinder(c, name, diameter, height, x, y, z, color, material, collide)
+	return Util.part(c.model, {
+		name = name,
+		shape = Enum.PartType.Cylinder,
+		size = V3(height, diameter, diameter),
+		cframe = c.root * CF(x, y, z) * CFrame.Angles(0, 0, math.rad(90)),
+		color = color,
+		material = material,
+		collide = collide,
+	})
+end
+
+local function ball(c, name, diameter, x, y, z, color, material)
+	return Util.part(c.model, {
+		name = name,
+		shape = Enum.PartType.Ball,
+		size = V3(diameter, diameter, diameter),
+		cframe = c.root * CF(x, y, z),
+		color = color,
+		material = material,
+	})
+end
+
+-- A flat board that runs from point p0 to point p1 (used for roofs and palm leaves).
+local function slab(c, name, p0, p1, width, thickness, color, material, collide)
+	local a = c.root * p0
+	local b = c.root * p1
+	return Util.part(c.model, {
+		name = name,
+		size = V3(width, thickness, (b - a).Magnitude),
+		cframe = CFrame.lookAt((a + b) / 2, b),
+		color = color,
+		material = material,
+		collide = collide,
+	})
+end
+
+local function windowFront(c, x, y, w, h, wallZ, frameColor)
+	box(c, "WindowFrame", w + 0.9, h + 0.9, 0.3, x, y, wallZ - 0.15, frameColor, M.SmoothPlastic, false)
+	local glass = box(c, "Window", w, h, 0.34, x, y, wallZ - 0.16, GLASS_DAY, M.Glass, false)
+	Util.tag(glass, WINDOW_TAG)
+	styleWindow(glass, isNight)
+end
+
+-- side = 1 for the wall on the right (+x), -1 for the wall on the left. wallX is how far that wall is from the middle.
+local function windowSide(c, side, wallX, y, z, w, h)
+	local glass = box(c, "Window", 0.34, h, w, side * (wallX + 0.16), y, z, GLASS_DAY, M.Glass, false)
+	Util.tag(glass, WINDOW_TAG)
+	styleWindow(glass, isNight)
+end
+
+-- y0 = height of the floor the door stands on.
+local function door(c, x, y0, wallZ, color, trim)
+	box(c, "DoorFrame", 4.0, 6.0, 0.3, x, y0 + 3.0, wallZ - 0.15, trim or TRIM, M.SmoothPlastic, false)
+	box(c, "Door", 3.2, 5.6, 0.36, x, y0 + 2.8, wallZ - 0.18, color, M.Wood, false)
+	ball(c, "DoorKnob", 0.45, x + 1.1, y0 + 2.7, wallZ - 0.5, GOLD, M.Metal)
+end
+
+-- A roof with two slopes (ridge runs left-right). The two triangle ends are filled with steps.
+local function gableRoof(c, W, D, zc, wallTop, pitchDeg, overhang, color, material, wallColor, wallMaterial)
+	local theta = math.rad(pitchDeg)
+	local half = D / 2
+	local rise = half * math.tan(theta)
+	local thick = 0.6
+	local lift = (thick / 2) / math.cos(theta)
+	local drop = overhang * math.tan(theta)
+	local width = W + overhang * 2
+	local ridge = V3(0, wallTop + rise + lift, zc)
+	local eaveFront = V3(0, wallTop - drop + lift, zc - half - overhang)
+	local eaveBack = V3(0, wallTop - drop + lift, zc + half + overhang)
+	slab(c, "RoofFront", eaveFront, ridge + (ridge - eaveFront).Unit * 0.35, width, thick, color, material, false)
+	slab(c, "RoofBack", eaveBack, ridge + (ridge - eaveBack).Unit * 0.35, width, thick, color, material, false)
+
+	local steps = 4
+	local stepHeight = rise / steps
+	for i = 1, steps do
+		local span = D * (1 - (i - 0.5) / steps)
+		for _, side in ipairs({ 1, -1 }) do
+			box(c, "GableEnd", 0.6, stepHeight + 0.02, span, side * (W / 2 - 0.3), wallTop + stepHeight * (i - 0.5), zc, wallColor, wallMaterial, false)
+		end
+	end
+end
+
+----------------------------------------------------------------------
+-- garden and street furniture
+----------------------------------------------------------------------
+local function path(c, x, startZ, width)
+	local length = (startZ - 0.3) + 20
+	box(c, "Path", width, 0.12, length, x, 0.06, (startZ - 0.3 - 20) / 2, PATH_STONE, M.Concrete, false)
+end
+
+local function flowerBed(c, x, z, width, salt)
+	box(c, "FlowerBed", width, 0.5, 1.5, x, 0.25, z, SOIL, M.SmoothPlastic, false)
+	local count = math.max(2, math.floor(width / 1.1))
+	for i = 1, count do
+		local fx = x - width / 2 + (i - 0.5) * (width / count)
+		local fz = z + ((i % 2 == 0) and 0.25 or -0.25)
+		ball(c, "Flower", 0.8, fx, 0.85, fz, Util.pick(FLOWERS, c.seed, salt + i), M.SmoothPlastic)
+	end
+end
+
+local function bush(c, x, z, diameter, salt)
+	ball(c, "Bush", diameter, x, diameter * 0.45, z, Util.pick(GREENS, c.seed, salt), M.Grass)
+end
+
+local function tree(c, x, z, scale, salt)
+	cylinder(c, "TreeTrunk", 1.1 * scale, 4.2 * scale, x, 2.1 * scale, z, TRUNK, M.Wood, true)
+	ball(c, "TreeLeaves", 6 * scale, x, 6.4 * scale, z, Util.pick(GREENS, c.seed, salt), M.Grass)
+end
+
+local function lamp(c, x, z)
+	cylinder(c, "LampPost", 0.5, 6, x, 3, z, DARK, M.Metal, false)
+	local bulb = ball(c, "LampLight", 1.5, x, 6.4, z, LAMP_DAY, M.SmoothPlastic)
+	Util.tag(bulb, LAMP_TAG)
+	styleLamp(bulb, isNight)
+end
+
+local function nameSign(c, text)
+	for _, x in ipairs({ 5.5, 11.5 }) do
+		box(c, "SignPost", 0.5, 4.4, 0.5, x, 2.2, -17.3, WOOD, M.Wood, false)
+	end
+	local board = box(c, "NameSign", 9, 2.6, 0.4, 8.5, 4.7, -17.5, SIGN_GREEN, M.SmoothPlastic, false)
+	Util.signText(board, { { text = text, height = 0.6 } }, Enum.NormalId.Front, 800, 260)
+end
+
+-- Where the follower's character will stand: on the lawn beside the path, looking at the street.
+local function npcSpot(c)
+	local spot = Util.part(c.model, {
+		name = "NpcSpot",
+		size = V3(2, 0.2, 2),
+		cframe = c.root * CF(-7.5, 0.1, -12.5),
+		color = rgb(255, 255, 255),
+		transparency = 1,
+		collide = false,
+		query = false,
+		shadow = false,
+	})
+	spot:SetAttribute("Purpose", "Where this follower's character stands")
+end
+
+----------------------------------------------------------------------
+-- the 6 house styles
+----------------------------------------------------------------------
+local function cottage(c)
+	local W, D, H, zc = 14, 12, 7, 2
+	local front = zc - D / 2
+	local wall = Util.pick({ rgb(247, 236, 212), rgb(238, 214, 190), rgb(214, 230, 214), rgb(224, 222, 238) }, c.seed, 1)
+	local roof = Util.pick({ rgb(165, 72, 58), rgb(92, 108, 132), rgb(122, 86, 66) }, c.seed, 2)
+	local doorColor = Util.pick({ rgb(120, 70, 50), rgb(52, 108, 94), rgb(170, 60, 60) }, c.seed, 3)
+
+	box(c, "Foundation", W + 0.7, 0.9, D + 0.7, 0, 0.45, zc, STONE, M.Concrete, true)
+	box(c, "Walls", W, H, D, 0, H / 2, zc, wall, M.SmoothPlastic, true)
+	gableRoof(c, W, D, zc, H, 34, 1.2, roof, M.Slate, wall, M.SmoothPlastic)
+	box(c, "Chimney", 2, 5.2, 2, 4.2, 9.6, zc + 2.2, BRICK, M.Brick, true)
+	box(c, "ChimneyCap", 2.6, 0.4, 2.6, 4.2, 12.4, zc + 2.2, STONE, M.Concrete, false)
+
+	door(c, 0, 0, front, doorColor)
+	box(c, "DoorStep", 4.6, 0.4, 2.0, 0, 0.2, front - 1.2, STONE, M.Concrete, true)
+	windowFront(c, -4.3, 4, 2.6, 2.6, front, TRIM)
+	windowFront(c, 4.3, 4, 2.6, 2.6, front, TRIM)
+	windowSide(c, 1, W / 2, 4, zc, 2.4, 2.4)
+	windowSide(c, -1, W / 2, 4, zc, 2.4, 2.4)
+
+	path(c, 0, front, 2.6)
+	flowerBed(c, -4.6, front - 1.3, 3.6, 10)
+	flowerBed(c, 4.6, front - 1.3, 3.6, 20)
+	bush(c, -8.2, front - 0.6, 2.3, 3)
+	bush(c, 8.2, front - 0.6, 2.3, 4)
+	tree(c, -14, 13, 1.0, 5)
+	tree(c, 14.5, 10, 0.9, 6)
+end
+
+local function modern(c)
+	local W, D, H1, zc = 18, 13, 6.5, 3
+	local front = zc - D / 2
+	local wall = Util.pick({ rgb(240, 240, 238), rgb(222, 222, 218), rgb(234, 228, 216) }, c.seed, 1)
+	local dark = Util.pick({ rgb(58, 60, 66), rgb(92, 88, 84), rgb(46, 70, 90) }, c.seed, 2)
+	local wood = rgb(160, 112, 72)
+	-- the upper box sticks out 2.5 studs over the front and covers the entrance
+	local upFront = front - 2.5
+	local upBack = zc + D / 2 - 1
+	local upD = upBack - upFront
+	local upZ = (upFront + upBack) / 2
+
+	box(c, "Foundation", W + 0.6, 0.6, D + 0.6, 0, 0.3, zc, dark, M.Concrete, true)
+	box(c, "GroundFloor", W, H1, D, 0, H1 / 2, zc, wall, M.Concrete, true)
+	box(c, "LowerRoof", W + 0.8, 0.6, D + 0.8, 0, H1 + 0.3, zc, dark, M.Concrete, true)
+	box(c, "UpperFloor", 12, 5.4, upD, 3, H1 + 0.6 + 2.7, upZ, dark, M.Concrete, true)
+	box(c, "UpperRoof", 12.8, 0.6, upD + 0.8, 3, H1 + 0.6 + 5.4 + 0.3, upZ, wall, M.Concrete, true)
+	box(c, "Column", 0.6, H1, 0.6, -2.7, H1 / 2, upFront + 0.4, dark, M.Metal, true)
+
+	door(c, 1.5, 0, front, wood, DARK)
+	windowFront(c, -5, 3.3, 6, 4.2, front, DARK)
+	windowFront(c, 6.2, 3.2, 3.6, 3.6, front, DARK)
+	windowFront(c, 3, 9.8, 8, 3.2, upFront, wall)
+	windowSide(c, 1, 9, 9.8, upZ, 5, 3)
+	windowSide(c, -1, 3, 9.8, upZ, 4, 3)
+	windowSide(c, 1, W / 2, 3.3, zc, 5, 3.4)
+	windowSide(c, -1, W / 2, 3.3, zc, 5, 3.4)
+
+	path(c, 1.5, front, 2.6)
+	flowerBed(c, -5.5, front - 1.3, 5, 10)
+	bush(c, 6.5, front - 1.6, 2.2, 3)
+	bush(c, 9.5, front - 1.8, 2.2, 4)
+	tree(c, 15, 12, 0.8, 5)
+	tree(c, -15, 14, 1.0, 6)
+end
+
+local function townhouse(c)
+	local W, D, H, zc = 11, 14, 13, 3
+	local front = zc - D / 2
+	local facade = Util.pick({
+		{ rgb(166, 84, 66), M.Brick },
+		{ rgb(112, 74, 62), M.Brick },
+		{ rgb(86, 100, 124), M.SmoothPlastic },
+		{ rgb(196, 164, 98), M.SmoothPlastic },
+		{ rgb(128, 148, 124), M.SmoothPlastic },
+	}, c.seed, 1)
+	local roofColor = Util.pick({ rgb(70, 72, 78), rgb(96, 64, 58) }, c.seed, 2)
+	local doorColor = Util.pick({ rgb(40, 70, 100), rgb(150, 50, 50), rgb(50, 50, 56) }, c.seed, 3)
+	local doorX = -2.8
+
+	box(c, "Foundation", W + 0.7, 0.9, D + 0.7, 0, 0.45, zc, STONE, M.Concrete, true)
+	box(c, "Walls", W, H, D, 0, H / 2, zc, facade[1], facade[2], true)
+	box(c, "FloorBand", W + 0.5, 0.5, D + 0.5, 0, 6.6, zc, TRIM, M.SmoothPlastic, true)
+	box(c, "Cornice", W + 1.2, 0.9, D + 1.2, 0, H + 0.45, zc, TRIM, M.SmoothPlastic, true)
+	box(c, "Roof", W - 0.4, 0.5, D - 0.4, 0, H + 1.15, zc, roofColor, M.Slate, true)
+	box(c, "RoofHut", 4, 2.6, 4.5, -2.2, H + 2.7, zc + 3.5, facade[1], facade[2], true)
+	box(c, "Chimney", 1.8, 3.6, 1.8, 3, H + 3.2, zc - 3.5, BRICK, M.Brick, true)
+
+	box(c, "Stoop", 5, 0.8, 3.4, doorX, 0.4, front - 2.0, STONE, M.Concrete, true)
+	box(c, "StoopStep", 5, 0.4, 1.4, doorX, 0.2, front - 4.4, STONE, M.Concrete, true)
+	door(c, doorX, 0.8, front, doorColor, TRIM)
+	for _, dx in ipairs({ -2.2, 2.2 }) do
+		box(c, "CanopyPost", 0.5, 6.2, 0.5, doorX + dx, 3.9, front - 3.3, TRIM, M.SmoothPlastic, true)
+	end
+	box(c, "Canopy", 5.6, 0.4, 3.8, doorX, 7.2, front - 2.0, roofColor, M.Slate, false)
+
+	windowFront(c, 2.8, 4.2, 2.8, 3.2, front, TRIM)
+	windowFront(c, -2.8, 9.8, 2.8, 3.4, front, TRIM)
+	windowFront(c, 2.8, 9.8, 2.8, 3.4, front, TRIM)
+	for _, side in ipairs({ 1, -1 }) do
+		windowSide(c, side, W / 2, 4.2, zc, 3, 3.2)
+		windowSide(c, side, W / 2, 9.8, zc, 3, 3.4)
+	end
+
+	path(c, doorX, front, 2.6)
+	flowerBed(c, 2.8, front - 1.3, 4, 10)
+	bush(c, -6.9, front - 1.0, 2.0, 3)
+	tree(c, 14.5, 12, 1.0, 4)
+	tree(c, -14.5, 14, 0.9, 5)
+end
+
+local function farmhouse(c)
+	local W, D, H, zc = 18, 12, 7.5, 3
+	local front = zc - D / 2
+	local siding = Util.pick({ rgb(246, 244, 236), rgb(226, 236, 242), rgb(242, 230, 206) }, c.seed, 1)
+	local roofColor = Util.pick({ rgb(78, 84, 92), rgb(138, 60, 52), rgb(70, 96, 80) }, c.seed, 2)
+	local doorColor = Util.pick({ rgb(160, 50, 46), rgb(50, 92, 120), rgb(70, 110, 80) }, c.seed, 3)
+	local barn = Util.pick({ rgb(170, 55, 45), rgb(150, 154, 158) }, c.seed, 4)
+	local porch = 4.5
+
+	box(c, "Foundation", W + 0.7, 0.9, D + 0.7, 0, 0.45, zc, STONE, M.Concrete, true)
+	box(c, "Walls", W, H, D, 0, H / 2, zc, siding, M.WoodPlanks, true)
+	gableRoof(c, W, D, zc, H, 40, 1.4, roofColor, M.Metal, siding, M.WoodPlanks)
+
+	box(c, "PorchDeck", W - 1, 0.6, porch, 0, 0.3, front - porch / 2, rgb(150, 120, 90), M.WoodPlanks, true)
+	for _, x in ipairs({ -8, -3.2, 3.2, 8 }) do
+		box(c, "PorchPost", 0.6, 5.9, 0.6, x, 0.6 + 2.95, front - porch + 0.5, TRIM, M.Wood, true)
+	end
+	slab(c, "PorchRoof", V3(0, 6.55, front - porch - 0.5), V3(0, 6.95, front + 0.3), W + 0.6, 0.4, roofColor, M.Metal, false)
+
+	door(c, 0, 0.6, front, doorColor, TRIM)
+	windowFront(c, -5.2, 4.5, 2.6, 3.0, front, TRIM)
+	windowFront(c, 5.2, 4.5, 2.6, 3.0, front, TRIM)
+	for _, side in ipairs({ 1, -1 }) do
+		windowSide(c, side, W / 2, 4.5, zc, 2.4, 2.6)
+		windowSide(c, side, W / 2, H + 1.8, zc, 1.8, 1.8)
+	end
+
+	cylinder(c, "Silo", 4.8, 11, 15, 5.5, zc + 1, barn, M.Metal, true)
+	ball(c, "SiloTop", 4.8, 15, 11, zc + 1, barn, M.Metal)
+	for _, side in ipairs({ -1, 1 }) do
+		box(c, "FenceRail", 15, 0.3, 0.25, side * 11.8, 1.2, -19.2, TRIM, M.Wood, false)
+		for i = 0, 4 do
+			box(c, "FencePost", 0.4, 1.8, 0.4, side * (4.3 + i * 3.75), 0.9, -19.2, TRIM, M.Wood, false)
+		end
+	end
+
+	path(c, 0, front - porch + 0.3, 2.6)
+	flowerBed(c, -6, front - porch - 1.3, 5, 10)
+	flowerBed(c, 6, front - porch - 1.3, 5, 20)
+	tree(c, -15, 11, 1.1, 4)
+	tree(c, -10, 17, 0.9, 5)
+end
+
+local function tower(c)
+	local W, D, H, zc = 10, 10, 19, 2
+	local front = zc - D / 2
+	local stone = Util.pick({ rgb(178, 172, 160), rgb(160, 150, 140), rgb(190, 180, 168) }, c.seed, 1)
+	local roofColor = Util.pick({ rgb(70, 96, 140), rgb(112, 62, 100), rgb(60, 110, 92) }, c.seed, 2)
+	local flagColor = Util.pick({ rgb(235, 90, 70), rgb(250, 200, 60), rgb(240, 240, 240) }, c.seed, 3)
+	local pillar = rgb(132, 126, 116)
+
+	box(c, "Foundation", W + 1, 0.9, D + 1, 0, 0.45, zc, STONE, M.Concrete, true)
+	box(c, "Walls", W, H, D, 0, H / 2, zc, stone, M.Concrete, true)
+	for _, x in ipairs({ -W / 2, W / 2 }) do
+		for _, z in ipairs({ front, zc + D / 2 }) do
+			box(c, "Pillar", 1.3, H, 1.3, x, H / 2, z, pillar, M.Concrete, true)
+		end
+	end
+	box(c, "FloorBand", W + 0.8, 0.5, D + 0.8, 0, 6.4, zc, pillar, M.Concrete, false)
+	box(c, "FloorBand", W + 0.8, 0.5, D + 0.8, 0, 12.8, zc, pillar, M.Concrete, false)
+
+	-- stepped roof, then a spire with a flag
+	local y = H
+	for i = 1, 5 do
+		local s = W + 1.8 - (i - 1) * 2.2
+		box(c, "RoofStep", s, 1.0, s, 0, y + 0.5, zc, roofColor, M.Slate, true)
+		y = y + 1.0
+	end
+	box(c, "Spire", 0.8, 4.5, 0.8, 0, y + 2.25, zc, DARK, M.Metal, false)
+	box(c, "Flag", 3.2, 1.8, 0.12, 2.0, y + 3.6, zc, flagColor, M.Fabric, false)
+
+	door(c, 0, 0, front, rgb(96, 64, 44), TRIM)
+	box(c, "DoorStep", 4.6, 0.4, 1.8, 0, 0.2, front - 1.1, STONE, M.Concrete, true)
+	for _, x in ipairs({ -3.2, 3.2 }) do
+		windowFront(c, x, 3.8, 1.6, 3.0, front, TRIM)
+		windowFront(c, x, 9.7, 1.8, 3.2, front, TRIM)
+		windowFront(c, x, 15.9, 1.8, 3.2, front, TRIM)
+	end
+	windowFront(c, 0, 9.7, 1.8, 3.2, front, TRIM)
+	windowFront(c, 0, 15.6, 2.2, 4.4, front, TRIM)
+	for _, side in ipairs({ 1, -1 }) do
+		windowSide(c, side, W / 2, 3.8, zc, 2.0, 3.0)
+		windowSide(c, side, W / 2, 9.7, zc, 2.0, 3.2)
+		windowSide(c, side, W / 2, 15.9, zc, 2.0, 3.2)
+	end
+
+	-- balcony in front of the top floor
+	box(c, "Balcony", 6, 0.4, 2.6, 0, 13.0, front - 1.3, pillar, M.Concrete, true)
+	box(c, "BalconyRail", 6, 0.15, 0.15, 0, 14.1, front - 2.5, DARK, M.Metal, false)
+	for _, x in ipairs({ -2.9, 2.9 }) do
+		box(c, "BalconyPost", 0.15, 1.1, 0.15, x, 13.55, front - 2.5, DARK, M.Metal, false)
+	end
+
+	path(c, 0, front - 1.8, 2.6)
+	flowerBed(c, -4.2, front - 1.3, 3.2, 10)
+	flowerBed(c, 4.2, front - 1.3, 3.2, 20)
+	bush(c, -7.5, front - 0.8, 2.2, 3)
+	bush(c, 7.5, front - 0.8, 2.2, 4)
+	tree(c, -14, 12, 1.2, 5)
+	tree(c, 14, 14, 1.0, 6)
+end
+
+local function villa(c)
+	local W, D, H, zc = 20, 14, 6.5, 4
+	local front = zc - D / 2
+	local wall = Util.pick({ rgb(250, 250, 246), rgb(252, 240, 226) }, c.seed, 1)
+	local accent = Util.pick({ rgb(36, 160, 186), rgb(232, 108, 88), rgb(60, 120, 200) }, c.seed, 2)
+
+	box(c, "Foundation", W + 0.7, 0.9, D + 0.7, 0, 0.45, zc, rgb(220, 214, 200), M.Concrete, true)
+	box(c, "Walls", W, H, D, 0, H / 2, zc, wall, M.SmoothPlastic, true)
+	box(c, "Roof", W + 1.6, 0.6, D + 1.6, 0, H + 0.3, zc, accent, M.SmoothPlastic, true)
+	Util.part(c.model, {
+		name = "RoofRail",
+		size = V3(W - 1, 1.1, 0.2),
+		cframe = c.root * CF(0, H + 1.15, front - 0.5),
+		color = rgb(190, 225, 235),
+		material = M.Glass,
+		transparency = 0.5,
+	})
+	box(c, "RoofHut", 5, 2.8, 4, -6, H + 2.0, zc + 3, wall, M.SmoothPlastic, true)
+	box(c, "RoofHutTop", 5.8, 0.4, 4.8, -6, H + 3.6, zc + 3, accent, M.SmoothPlastic, false)
+
+	door(c, 0, 0, front, accent, TRIM)
+	for _, x in ipairs({ -6, 6 }) do
+		windowFront(c, x, 3.6, 3.2, 3.8, front, TRIM)
+		box(c, "Shutter", 0.9, 3.8, 0.3, x - 2.5, 3.6, front - 0.15, accent, M.Wood, false)
+		box(c, "Shutter", 0.9, 3.8, 0.3, x + 2.5, 3.6, front - 0.15, accent, M.Wood, false)
+	end
+	for _, side in ipairs({ 1, -1 }) do
+		windowSide(c, side, W / 2, 3.6, zc - 3, 2.6, 3.2)
+		windowSide(c, side, W / 2, 3.6, zc + 3, 2.6, 3.2)
+	end
+
+	-- pool behind the house and a palm tree
+	box(c, "PoolRim", 11, 0.3, 7, -4, 0.15, 15.3, rgb(235, 232, 225), M.Concrete, false)
+	box(c, "PoolWater", 9.6, 0.2, 5.6, -4, 0.4, 15.3, rgb(70, 190, 220), M.SmoothPlastic, false)
+	local px, pz = 13.5, 14
+	cylinder(c, "PalmTrunk", 0.9, 9, px, 4.5, pz, rgb(140, 104, 72), M.Wood, true)
+	for i = 1, 6 do
+		local angle = math.rad(i * 60 + Util.rand(c.seed, 9, 60))
+		slab(c, "PalmLeaf", V3(px, 9.1, pz), V3(px + math.cos(angle) * 5.2, 7.4, pz + math.sin(angle) * 5.2), 1.8, 0.15, Util.pick(GREENS, c.seed, i), M.Grass, false)
+	end
+
+	path(c, 0, front, 2.6)
+	flowerBed(c, -6, front - 1.6, 4.4, 10)
+	flowerBed(c, 6, front - 1.6, 4.4, 20)
+	bush(c, -9.5, front - 1.0, 2.2, 3)
+	bush(c, 9.5, front - 1.0, 2.2, 4)
+	tree(c, -15, 14, 1.0, 5)
+end
+
+local STYLES = { cottage, modern, townhouse, farmhouse, tower, villa }
+
+----------------------------------------------------------------------
+-- public functions
+----------------------------------------------------------------------
+-- Only the Instagram name is stored on the house, because every player's device can see these attributes.
+-- (The Roblox username stays on the server.)
+local function applyDetails(model, follower)
+	model:SetAttribute("DisplayName", follower.display_name)
+	model:SetAttribute("JoinedAt", follower.created_at or "")
+	model:SetAttribute("JoinedText", Util.formatDate(follower.created_at))
+end
+
+local function populate(model, follower, plot)
+	local c = { model = model, root = plot.root, seed = follower.id }
+	Util.part(model, {
+		name = "Anchor",
+		size = V3(1, 0.2, 1),
+		cframe = c.root * CF(0, 0.1, 0),
+		transparency = 1,
+		collide = false,
+		query = false,
+		shadow = false,
+	})
+	model.PrimaryPart = model:FindFirstChild("Anchor")
+
+	local style = math.floor(math.clamp(tonumber(follower.house_style) or 1, 1, HouseBuilder.STYLE_COUNT))
+	STYLES[style](c)
+	lamp(c, -17, -18)
+	nameSign(c, tostring(Config.SignPrefix or "") .. follower.display_name)
+	npcSpot(c)
+
+	model:SetAttribute("IsFollowerHouse", true)
+	model:SetAttribute("FollowerId", follower.id)
+	model:SetAttribute("HouseStyle", style)
+	model:SetAttribute("PlotNumber", plot.number)
+	applyDetails(model, follower)
+end
+
+-- follower = one cleaned row from FollowerSync, plot = CityLayout.plotInfo(n).
+-- Returns the finished Model (not parented yet). Throws an error if something goes wrong.
+function HouseBuilder.build(follower, plot)
+	local model = Instance.new("Model")
+	model.Name = string.format("House_%d", plot.number)
+	local ok, err = pcall(populate, model, follower, plot)
+	if not ok then
+		model:Destroy()
+		error(err, 0)
+	end
+	pcall(function()
+		model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
+	end)
+	Util.tag(model, HOUSE_TAG)
+	return model
+end
+
+-- Changes the name on the sign (and the saved details) without rebuilding the house.
+function HouseBuilder.updateDetails(model, follower)
+	local board = model:FindFirstChild("NameSign")
+	local gui = board and board:FindFirstChild("SignText")
+	local label = gui and gui:FindFirstChild("Line1")
+	if label then
+		label.Text = tostring(Config.SignPrefix or "") .. follower.display_name
+	end
+	applyDetails(model, follower)
+end
+
+return HouseBuilder
+]]></ProtectedString>
+			</Properties>
+		</Item>
+		<Item class="ModuleScript" referent="RBX3B82FA18BD63599EB144345DA4F3AB74">
+			<Properties>
+				<string name="Name">FollowerSync</string>
+				<ProtectedString name="Source"><![CDATA[--[[
+FOLLOWER CITY  -  FollowerSync
+TYPE: ModuleScript      NAME: FollowerSync      PARENT: Main (the Script inside ServerScriptService)
+
+Every 30-60 seconds it asks Supabase who should have a house, then:
+  - builds a house for every new follower, on their plot
+  - rebuilds a house if you changed its style
+  - changes the sign if you edited the name
+  - removes the house of anyone you deleted or hid
+The server never has to restart. If Supabase is slow or says "too many requests",
+the game waits longer and tries again by itself.
+
+You never need to edit this one.
+]]
+
+local Config = require(script.Parent.Config)
+local Util = require(script.Parent.Util)
+local Client = require(script.Parent.SupabaseClient)
+local CityLayout = require(script.Parent.CityLayout)
+local HouseBuilder = require(script.Parent.HouseBuilder)
+local StressTest = require(script.Parent.StressTest)
+
+local FollowerSync = {}
+
+local houses = {} -- [followerId] = { data = cleanRow, model = Model }
+local plotOwner = {} -- [plotNumber] = followerId
+local houseCount = 0
+local listeners = { added = {}, updated = {}, removed = {}, synced = {} }
+local lastVersion = nil
+local useVersionCheck = true
+local syncedOnce = false
+local emptyAnswers = 0
+local started = false
+local lastProblem = nil
+local lastProblemTime = 0
+
+----------------------------------------------------------------------
+-- other scripts (characters, click panel, player homes, districts) listen for changes:
+--   FollowerSync.onHouseAdded(function(followerId, entry) ... end)
+--   entry.model is the house, entry.data holds the follower's details
+-- A listener must never wait (no task.wait inside it); it should start its own task.spawn for slow work.
+----------------------------------------------------------------------
+function FollowerSync.onHouseAdded(callback)
+	table.insert(listeners.added, callback)
+end
+
+function FollowerSync.onHouseUpdated(callback)
+	table.insert(listeners.updated, callback)
+end
+
+function FollowerSync.onHouseRemoved(callback)
+	table.insert(listeners.removed, callback)
+end
+
+-- Called after every check that changed something (and after the very first one): callback(houseCount)
+function FollowerSync.onSynced(callback)
+	table.insert(listeners.synced, callback)
+end
+
+function FollowerSync.getCount()
+	return houseCount
+end
+
+function FollowerSync.getHouses()
+	return houses
+end
+
+function FollowerSync.getHouseByPlot(plotNumber)
+	local id = plotOwner[plotNumber]
+	return id and houses[id] or nil
+end
+
+local function fire(kind, id, entry)
+	for _, callback in ipairs(listeners[kind]) do
+		local ok, err = pcall(callback, id, entry)
+		if not ok then
+			Util.warn("A listener failed: " .. tostring(err))
+		end
+	end
+end
+
+local function fireSynced()
+	for _, callback in ipairs(listeners.synced) do
+		local ok, err = pcall(callback, houseCount)
+		if not ok then
+			Util.warn("A listener failed: " .. tostring(err))
+		end
+	end
+end
+
+----------------------------------------------------------------------
+-- checking what Supabase sent (never trust anything that comes from the internet)
+----------------------------------------------------------------------
+local function wholeNumber(value, minimum)
+	return type(value) == "number" and value == math.floor(value) and value >= minimum
+end
+
+local function cleanRow(raw)
+	if type(raw) ~= "table" then
+		return nil
+	end
+	if not wholeNumber(raw.id, 1) or not wholeNumber(raw.plot_number, 1) then
+		return nil
+	end
+	local name = raw.display_name
+	if type(name) ~= "string" or #name < 1 or #name > 30 or not string.match(name, "^[a-z0-9%._]+$") then
+		return nil
+	end
+	local robloxName = raw.roblox_username
+	if type(robloxName) ~= "string" or #robloxName < 3 or #robloxName > 20 or not string.match(robloxName, "^[A-Za-z0-9_]+$") then
+		robloxName = nil
+	end
+	local robloxId = raw.roblox_user_id
+	if not wholeNumber(robloxId, 1) then
+		robloxId = nil
+	end
+	return {
+		id = raw.id,
+		plot_number = raw.plot_number,
+		display_name = name,
+		house_style = math.floor(math.clamp(tonumber(raw.house_style) or 1, 1, HouseBuilder.STYLE_COUNT)),
+		roblox_username = robloxName,
+		roblox_user_id = robloxId,
+		created_at = (type(raw.created_at) == "string") and raw.created_at or "",
+	}
+end
+
+----------------------------------------------------------------------
+-- adding and removing houses
+----------------------------------------------------------------------
+local function removeHouse(id)
+	local entry = houses[id]
+	if not entry then
+		return
+	end
+	houses[id] = nil
+	houseCount = houseCount - 1
+	if plotOwner[entry.data.plot_number] == id then
+		plotOwner[entry.data.plot_number] = nil
+	end
+	fire("removed", id, entry)
+	entry.model:Destroy()
+end
+
+local function addHouse(row)
+	if plotOwner[row.plot_number] then
+		Util.warn(string.format("Plot %d is already taken, so @%s was skipped.", row.plot_number, row.display_name))
+		return false
+	end
+	local plot = CityLayout.plotInfo(row.plot_number)
+	local ok, result = pcall(HouseBuilder.build, row, plot)
+	if not ok then
+		Util.warn(string.format("Could not build the house for @%s: %s", row.display_name, tostring(result)))
+		return false
+	end
+	result.Parent = CityLayout.getHousesFolder()
+	local entry = { data = row, model = result }
+	houses[row.id] = entry
+	houseCount = houseCount + 1
+	plotOwner[row.plot_number] = row.id
+	fire("added", row.id, entry)
+	return true
+end
+
+-- Checks every row; returns the good ones sorted by plot, a lookup by id, and how many were skipped.
+local function cleanList(rows)
+	local wanted = {}
+	local list = {}
+	local claimed = {}
+	local skipped = 0
+	for _, raw in ipairs(rows) do
+		local row = cleanRow(raw)
+		if not row or wanted[row.id] or claimed[row.plot_number] then
+			skipped = skipped + 1
+		else
+			wanted[row.id] = row
+			claimed[row.plot_number] = true
+			list[#list + 1] = row
+		end
+	end
+	table.sort(list, function(a, b)
+		return a.plot_number < b.plot_number
+	end)
+	return list, wanted, skipped
+end
+
+-- Makes the city match the (checked) list from Supabase. Returns counts for the log.
+local function applyRows(list, wanted, skipped)
+	local stats = { added = 0, updated = 0, removed = 0, failed = 0, skipped = skipped }
+
+	-- 1) take away houses that are gone, hidden, or need a different look
+	local rebuilding = {}
+	for id, entry in pairs(houses) do
+		local row = wanted[id]
+		if not row then
+			removeHouse(id)
+			stats.removed = stats.removed + 1
+		elseif row.plot_number ~= entry.data.plot_number or row.house_style ~= entry.data.house_style then
+			rebuilding[id] = true
+			removeHouse(id)
+		end
+	end
+
+	-- 2) make sure there are enough plots (a new ring is added when the city fills up)
+	local highest = 0
+	for _, row in ipairs(list) do
+		if row.plot_number > highest then
+			highest = row.plot_number
+		end
+	end
+	local plotsAhead = math.floor(Util.number(Config.PlotsAhead, 20, 0, 500))
+	if CityLayout.ensureCapacity(highest + plotsAhead) then
+		Util.log(string.format("The city grew: it now has %d plots.", CityLayout.capacity()))
+	end
+
+	-- 3) build new houses, update changed names
+	local built = 0
+	local buildsPerStep = math.floor(Util.number(Config.BuildsPerStep, 4, 1, 100))
+	for _, row in ipairs(list) do
+		local entry = houses[row.id]
+		if not entry then
+			if addHouse(row) then
+				if rebuilding[row.id] then
+					stats.updated = stats.updated + 1
+				else
+					stats.added = stats.added + 1
+				end
+				built = built + 1
+				if built % buildsPerStep == 0 then
+					task.wait() -- a short breather so the server stays smooth
+				end
+			else
+				stats.failed = stats.failed + 1
+			end
+		elseif entry.data.display_name ~= row.display_name
+			or entry.data.roblox_username ~= row.roblox_username
+			or entry.data.roblox_user_id ~= row.roblox_user_id
+			or entry.data.created_at ~= row.created_at
+		then
+			entry.data = row
+			HouseBuilder.updateDetails(entry.model, row)
+			stats.updated = stats.updated + 1
+			fire("updated", row.id, entry)
+		end
+	end
+	return stats
+end
+
+----------------------------------------------------------------------
+-- one check, and the loop that repeats it
+----------------------------------------------------------------------
+local function hasRealHouses()
+	for id in pairs(houses) do
+		if not StressTest.isFake(id) then
+			return true
+		end
+	end
+	return false
+end
+
+-- Returns true, or false plus a message (and maybe a number of seconds Supabase asked us to wait).
+local function pollOnce()
+	local version = nil
+	if useVersionCheck then
+		local info, problem = Client.fetchVersion()
+		if info then
+			version = info.version
+			if version == lastVersion then
+				if Config.Debug then
+					Util.log("Checked Supabase: nothing changed.")
+				end
+				return true
+			end
+		elseif problem.kind == "missing" then
+			useVersionCheck = false
+			Util.log("Tip: run 1-database/04-city-version.sql in Supabase to use much less data. Downloading the whole list each time until then.")
+		else
+			return false, problem.message, problem.retryAfter
+		end
+	end
+
+	local rows, problem = Client.fetchFollowers()
+	if not rows then
+		return false, problem.message, problem.retryAfter
+	end
+
+	local list, wanted, skipped = cleanList(rows)
+
+	-- Safety net: one empty answer must never wipe the whole city (for example if a rule
+	-- in Supabase was changed by mistake). Only believe "nobody" when it is said twice in a row.
+	if #list == 0 and hasRealHouses() then
+		emptyAnswers = emptyAnswers + 1
+		if emptyAnswers < 2 then
+			return false, "Supabase sent no usable followers, but the city has houses. Checking again before removing them."
+		end
+	end
+	emptyAnswers = 0
+
+	-- TESTING ONLY (Config.FakeFollowers): pretend followers are added behind the real ones.
+	if StressTest.count() > 0 then
+		list, wanted, skipped = cleanList(StressTest.addRows(rows))
+	end
+
+	local stats = applyRows(list, wanted, skipped)
+	if stats.failed == 0 then
+		lastVersion = version
+	else
+		lastVersion = nil -- try the failed houses again next time
+	end
+
+	local changed = stats.added + stats.updated + stats.removed + stats.failed
+	if changed > 0 or not syncedOnce or Config.Debug then
+		local count = 0
+		for _ in pairs(houses) do
+			count = count + 1
+		end
+		local extra = ""
+		if stats.failed > 0 then
+			extra = extra .. string.format(", %d could not be built", stats.failed)
+		end
+		if stats.skipped > 0 then
+			extra = extra .. string.format(", %d rows skipped because they looked wrong", stats.skipped)
+		end
+		Util.log(string.format("Synced with Supabase: %d houses (added %d, updated %d, removed %d%s).", count, stats.added, stats.updated, stats.removed, extra))
+		StressTest.report(count) -- prints nothing unless Config.FakeFollowers is on
+	end
+	syncedOnce = true
+	fireSynced()
+	return true
+end
+
+local function reportProblem(message)
+	local now = os.time()
+	if message ~= lastProblem or now - lastProblemTime > 120 then
+		Util.warn(message)
+		lastProblem = message
+		lastProblemTime = now
+	end
+end
+
+function FollowerSync.start()
+	if started then
+		return
+	end
+	started = true
+	task.spawn(function()
+		local failures = 0
+		while true do
+			local ok, success, message, retryAfter = pcall(pollOnce)
+			local interval = Util.number(Config.SyncIntervalSeconds, 45, 30, 60)
+			local pause = interval
+			if ok and success then
+				failures = 0
+				if lastProblem then
+					lastProblem = nil
+					Util.log("Supabase is answering again.")
+				end
+			else
+				failures = failures + 1
+				local text = message
+				if not ok then
+					text = "Unexpected error while syncing: " .. tostring(success)
+				end
+				reportProblem(text or "Unknown problem while syncing.")
+				pause = math.min(interval * (2 ^ math.min(failures, 3)), 300) -- wait longer each time it fails
+				if retryAfter and retryAfter > pause then
+					pause = math.min(retryAfter, 600)
+				end
+			end
+			task.wait(pause * (0.85 + math.random() * 0.3)) -- a little randomness so servers do not all ask at once
+		end
+	end)
+end
+
+return FollowerSync
+]]></ProtectedString>
+			</Properties>
+		</Item>
+		<Item class="ModuleScript" referent="RBX4BE18F080EF85082A026E3F313F41630">
+			<Properties>
+				<string name="Name">HouseInteraction</string>
+				<ProtectedString name="Source"><![CDATA[--[[
+FOLLOWER CITY  -  HouseInteraction
+TYPE: ModuleScript      NAME: HouseInteraction      PARENT: Main (the Script inside ServerScriptService)
+
+Makes every house and every character clickable (or tappable on a phone).
+When a player clicks one, this script sends THAT player a small card with:
+the Instagram name, the date joined and the plot number. Nothing else is ever sent:
+no Roblox names, no ids, nothing private.
+
+It also hands every player the screen script (FollowerCityGui) that draws the card, and tells
+the player's own screen which house is theirs (so it can glow).
+
+You never need to edit this one.
+]]
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(script.Parent.Config)
+local Util = require(script.Parent.Util)
+local FollowerSync = require(script.Parent.FollowerSync)
+local HouseBuilder = require(script.Parent.HouseBuilder)
+
+local HouseInteraction = {}
+
+local CLICK_GAP = 0.25 -- seconds: one player can open at most 4 cards per second
+local MAX_TOAST_LENGTH = 140
+
+local showEvent = nil -- server -> player: "show this card"
+local toastEvent = nil -- server -> player: "show this short message"
+local guiTemplate = nil
+local lastClick = {} -- [player] = time of the last accepted click
+local homes = {} -- [player] = { id, plot, name, highlight }: which house is theirs (told to us by PlayerHomes)
+
+local function cleanText(text, limit)
+	if type(text) ~= "string" then
+		return ""
+	end
+	return string.sub(text, 1, limit)
+end
+
+-- The card for one follower. Only these five things are sent.
+local function makePayload(entry, player)
+	local data = entry.data
+	return {
+		name = tostring(Config.SignPrefix or "") .. data.display_name,
+		joined = Util.formatDate(data.created_at),
+		plot = data.plot_number,
+		style = HouseBuilder.STYLE_NAMES[data.house_style] or "",
+		mine = (homes[player] ~= nil and homes[player].id == data.id),
+	}
+end
+
+----------------------------------------------------------------------
+-- "which house is mine?" (only the player's OWN screen is told)
+-- The details go onto the player's own copy of FollowerCityGui. Nothing inside a player's PlayerGui is ever
+-- sent to the other players, so nobody else can find out which Roblox account belongs to which follower.
+----------------------------------------------------------------------
+local function writeHome(gui, home)
+	if home then
+		-- the name goes last: the screen script reacts to it, so the other details are already in place
+		gui:SetAttribute("HomeHighlight", home.highlight == true)
+		gui:SetAttribute("HomePlot", home.plot)
+		gui:SetAttribute("HomeName", home.name)
+	else
+		gui:SetAttribute("HomeName", nil)
+		gui:SetAttribute("HomePlot", nil)
+		gui:SetAttribute("HomeHighlight", nil)
+	end
+end
+
+-- home = { id = followerId, plot = plotNumber, name = "@name", highlight = true/false }, or nil for "no house".
+function HouseInteraction.setHome(player, home)
+	if typeof(player) ~= "Instance" then
+		return
+	end
+	homes[player] = home
+	local playerGui = player:FindFirstChild("PlayerGui")
+	local gui = playerGui and guiTemplate and playerGui:FindFirstChild(guiTemplate.Name)
+	if gui then
+		writeHome(gui, home)
+	end
+end
+
+-- A player clicked the house (or character) of follower followerId.
+function HouseInteraction.onClick(player, followerId)
+	if typeof(player) ~= "Instance" or not player:IsA("Player") then
+		return
+	end
+	local now = Util.now()
+	local last = lastClick[player]
+	if last and now - last < CLICK_GAP then
+		return
+	end
+	lastClick[player] = now
+	local entry = FollowerSync.getHouses()[followerId]
+	if not entry or not showEvent then
+		return
+	end
+	showEvent:FireClient(player, makePayload(entry, player))
+end
+
+-- Adds the invisible "click detector" to a house or a character.
+function HouseInteraction.attach(model, followerId)
+	local detector = Instance.new("ClickDetector")
+	detector.Name = "InfoClick"
+	detector.MaxActivationDistance = Util.number(Config.InfoPanelDistance, 200, 10, 1000)
+	detector.MouseClick:Connect(function(player)
+		HouseInteraction.onClick(player, followerId)
+	end)
+	detector.Parent = model
+end
+
+-- A short message in the top middle of the screen. toast(player, text) for one player, toastAll(text) for everyone.
+function HouseInteraction.toast(player, text)
+	local cleaned = cleanText(text, MAX_TOAST_LENGTH)
+	if toastEvent and cleaned ~= "" and typeof(player) == "Instance" then
+		toastEvent:FireClient(player, cleaned)
+	end
+end
+
+function HouseInteraction.toastAll(text)
+	local cleaned = cleanText(text, MAX_TOAST_LENGTH)
+	if toastEvent and cleaned ~= "" then
+		toastEvent:FireAllClients(cleaned)
+	end
+end
+
+local function giveGui(player)
+	local playerGui = player:WaitForChild("PlayerGui", 30)
+	if player.Parent == nil or not playerGui or playerGui:FindFirstChild(guiTemplate.Name) then
+		return
+	end
+	local copy = guiTemplate:Clone()
+	copy.ResetOnSpawn = false -- so it is not thrown away every time the player respawns
+	writeHome(copy, homes[player]) -- before it is handed over, so the screen script already knows when it starts
+	copy.Parent = playerGui
+end
+
+function HouseInteraction.init()
+	local old = ReplicatedStorage:FindFirstChild("FollowerCityRemotes")
+	if old then
+		old:Destroy()
+	end
+	local folder = Instance.new("Folder")
+	folder.Name = "FollowerCityRemotes"
+	showEvent = Instance.new("RemoteEvent")
+	showEvent.Name = "ShowHouse"
+	showEvent.Parent = folder
+	toastEvent = Instance.new("RemoteEvent")
+	toastEvent.Name = "Toast"
+	toastEvent.Parent = folder
+	folder.Parent = ReplicatedStorage
+
+	FollowerSync.onHouseAdded(function(id, entry)
+		HouseInteraction.attach(entry.model, id)
+	end)
+
+	Players.PlayerRemoving:Connect(function(player)
+		lastClick[player] = nil
+		homes[player] = nil
+	end)
+
+	guiTemplate = script.Parent:FindFirstChild("FollowerCityGui")
+	if not guiTemplate then
+		Util.warn("The item FollowerCityGui is missing inside Main, so players will not see the info card, the highlight or the idle animations. Insert the latest FollowerCity .rbxmx file again (see the guide).")
+		return
+	end
+	for _, player in ipairs(Players:GetPlayers()) do
+		task.spawn(giveGui, player)
+	end
+	Players.PlayerAdded:Connect(function(player)
+		task.spawn(giveGui, player)
+	end)
+end
+
+return HouseInteraction
+]]></ProtectedString>
+			</Properties>
+		</Item>
+		<Item class="ModuleScript" referent="RBX5635E4829250527CB9C3C187558A115C">
+			<Properties>
+				<string name="Name">Characters</string>
+				<ProtectedString name="Source"><![CDATA[--[[
+FOLLOWER CITY  -  Characters
+TYPE: ModuleScript      NAME: Characters      PARENT: Main (the Script inside ServerScriptService)
+
+Puts a character next to every house.
+  - If the follower typed a Roblox username, the character wears that person's real avatar.
+  - If there is no username, or it is wrong, or Roblox does not answer, a plain default character
+    stands there instead. The game tries again later by itself and swaps in the real avatar as
+    soon as it works.
+Avatars are remembered (cached), at most two are loaded at the same time, and the houses closest
+to a player are done first, so Roblox is never flooded with requests.
+Every call to Roblox is wrapped in pcall, so a failure can never break the city.
+
+You never need to edit this one.
+]]
+
+local Players = game:GetService("Players")
+
+local Config = require(script.Parent.Config)
+local Util = require(script.Parent.Util)
+local CityLayout = require(script.Parent.CityLayout)
+local FollowerSync = require(script.Parent.FollowerSync)
+local HouseInteraction = require(script.Parent.HouseInteraction)
+
+local Characters = {}
+
+local CHARACTER_TAG = "FollowerCharacter"
+local RETRY_SECONDS = { 60, 300, 1800, 7200 } -- how long to wait before trying a failed avatar again
+local RATE_LIMIT_PAUSE = 60 -- seconds of rest for every worker when Roblox says "too many requests"
+
+-- Looks for the plain default characters: { skin, shirt, pants } (numbers point into the lists below).
+local SKIN = {
+	Color3.fromRGB(255, 219, 186), Color3.fromRGB(234, 184, 146), Color3.fromRGB(205, 142, 98),
+	Color3.fromRGB(160, 104, 68), Color3.fromRGB(110, 72, 50),
+}
+local SHIRTS = {
+	Color3.fromRGB(88, 140, 230), Color3.fromRGB(232, 98, 98), Color3.fromRGB(96, 190, 120),
+	Color3.fromRGB(242, 190, 70), Color3.fromRGB(170, 120, 220), Color3.fromRGB(238, 238, 238),
+}
+local PANTS = {
+	Color3.fromRGB(50, 60, 90), Color3.fromRGB(60, 60, 64), Color3.fromRGB(90, 70, 56), Color3.fromRGB(40, 90, 100),
+}
+local LOOKS = {
+	{ 1, 1, 1 }, { 2, 2, 2 }, { 3, 3, 3 }, { 4, 4, 4 }, { 5, 5, 1 }, { 1, 6, 2 }, { 2, 3, 1 }, { 3, 2, 4 },
+}
+
+local folder = nil -- Workspace.FollowerCity.Characters
+local npcs = {} -- [followerId] = { model, identity, real, userId }
+local pending = {} -- [followerId] = earliest time (os.time) this follower may be worked on
+local inflight = {} -- [followerId] = true while a worker is busy with it
+local failures = {} -- [followerId] = { identity = who we tried, count = how many times in a row loading failed }
+local userIdCache = {} -- [lowercase roblox name] = userId
+local descriptionCache = {} -- [userId] = HumanoidDescription
+local templates = {} -- [look number] = default character, used as a copy machine
+local templateBusy = {} -- [look number] = true while it is being made
+local templateProblem = nil
+local pausedUntil = 0
+local busyWorkers = 0
+local reportDue = false
+local REPORT_GAP = 20 -- seconds: the "Characters ready" line is never printed more often than this
+local lastReport = -1000000
+
+----------------------------------------------------------------------
+-- who is this follower on Roblox?
+----------------------------------------------------------------------
+-- A short text that changes when the Roblox name or id changes. nil = no Roblox name given.
+local function identityOf(data)
+	if data.roblox_user_id then
+		return "id:" .. tostring(data.roblox_user_id)
+	end
+	if data.roblox_username then
+		return "name:" .. string.lower(data.roblox_username)
+	end
+	return nil
+end
+
+local function looksLikeRateLimit(message)
+	local text = string.lower(tostring(message))
+	return string.find(text, "429", 1, true) ~= nil
+		or string.find(text, "too many", 1, true) ~= nil
+		or string.find(text, "throttl", 1, true) ~= nil
+end
+
+----------------------------------------------------------------------
+-- making character models (every call to Roblox is wrapped in pcall)
+----------------------------------------------------------------------
+local function makeModel(description)
+	local ok, result = pcall(function()
+		return Players:CreateHumanoidModelFromDescriptionAsync(description, Enum.HumanoidRigType.R15)
+	end)
+	if ok and typeof(result) == "Instance" and result:IsA("Model") then
+		-- a real character always has a Humanoid and a HumanoidRootPart; anything else is useless to us
+		if result:FindFirstChildOfClass("Humanoid") and result:FindFirstChild("HumanoidRootPart") then
+			return result
+		end
+		result:Destroy()
+		return nil, "Roblox sent back something that is not a character"
+	end
+	if ok then
+		return nil, "Roblox sent back something that is not a character"
+	end
+	return nil, tostring(result)
+end
+
+-- Returns a model with the real avatar, or nil plus the userId (if known) and a reason.
+local function buildReal(data)
+	local userId = data.roblox_user_id
+	if not userId then
+		local key = string.lower(data.roblox_username)
+		userId = userIdCache[key]
+		if not userId then
+			local ok, result = pcall(function()
+				return Players:GetUserIdFromNameAsync(data.roblox_username)
+			end)
+			if not ok or type(result) ~= "number" or result < 1 then
+				return nil, nil, "Roblox did not find a user called " .. data.roblox_username .. ": " .. tostring(result)
+			end
+			userId = result
+			userIdCache[key] = userId
+		end
+	end
+
+	local description = descriptionCache[userId]
+	if not description then
+		local ok, result = pcall(function()
+			return Players:GetHumanoidDescriptionFromUserIdAsync(userId)
+		end)
+		if not ok or typeof(result) ~= "Instance" or not result:IsA("HumanoidDescription") then
+			return nil, userId, "Roblox did not give the avatar of user " .. tostring(userId) .. ": " .. tostring(result)
+		end
+		description = result
+		descriptionCache[userId] = description
+	end
+
+	local model, problem = makeModel(description)
+	if not model then
+		return nil, userId, problem
+	end
+	return model, userId
+end
+
+-- Makes sure the default head has a face.
+local function ensureFace(model)
+	local head = model:FindFirstChild("Head")
+	if head and not head:FindFirstChild("face") then
+		local decal = Instance.new("Decal")
+		decal.Name = "face"
+		decal.Face = Enum.NormalId.Front
+		pcall(function()
+			decal.Texture = "rbxasset://textures/face.png"
+		end)
+		decal.Parent = head
+	end
+end
+
+-- The default character: skin, shirt and pants colors only. The first one of each look is made by Roblox,
+-- every later one is a quick copy.
+local function makeDefault(followerId)
+	local look = Util.rand(followerId, 11, #LOOKS)
+	while templateBusy[look] do
+		task.wait(0.1) -- another worker is making this look right now
+	end
+	local template = templates[look]
+	if not template then
+		templateBusy[look] = true
+		local spec = LOOKS[look]
+		local description = Instance.new("HumanoidDescription")
+		description.HeadColor = SKIN[spec[1]]
+		description.LeftArmColor = SKIN[spec[1]]
+		description.RightArmColor = SKIN[spec[1]]
+		description.TorsoColor = SHIRTS[spec[2]]
+		description.LeftLegColor = PANTS[spec[3]]
+		description.RightLegColor = PANTS[spec[3]]
+		local model, problem = makeModel(description)
+		description:Destroy()
+		templateBusy[look] = nil
+		if not model then
+			if templateProblem ~= problem then
+				templateProblem = problem
+				Util.warn("Could not make the plain default character: " .. tostring(problem))
+			end
+			return nil, problem
+		end
+		ensureFace(model)
+		templates[look] = model
+		template = model
+	end
+	return template:Clone()
+end
+
+----------------------------------------------------------------------
+-- placing a character next to its house
+----------------------------------------------------------------------
+-- Distance from the middle of the body (HumanoidRootPart) down to the soles of the feet.
+local function standHeight(model, root)
+	local lowest = nil
+	for _, name in ipairs({ "LeftFoot", "RightFoot" }) do
+		local foot = model:FindFirstChild(name)
+		if foot and foot:IsA("BasePart") then
+			local sole = foot.Position.Y - foot.Size.Y / 2
+			if not lowest or sole < lowest then
+				lowest = sole
+			end
+		end
+	end
+	local height = lowest and (root.Position.Y - lowest) or nil
+	if not height or height < 1 or height > 10 then
+		local humanoid = model:FindFirstChildOfClass("Humanoid")
+		height = (humanoid and humanoid.HipHeight or 2) + root.Size.Y / 2
+	end
+	return height
+end
+
+local function prepare(model, followerId, real)
+	local humanoid = model:FindFirstChildOfClass("Humanoid")
+	local root = model:FindFirstChild("HumanoidRootPart")
+	if not humanoid or not root then
+		return nil
+	end
+	model.Name = "Follower_" .. tostring(followerId)
+	if not model.PrimaryPart then
+		model.PrimaryPart = root
+	end
+	humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+	humanoid.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+	if not humanoid:FindFirstChildOfClass("Animator") then
+		local animator = Instance.new("Animator")
+		animator.Parent = humanoid
+	end
+	root.Anchored = true -- stands still: nobody can push it around (the idle animation is played on each player's screen)
+	-- Nobody steers these characters, so the Humanoid does not need to check the floor or its state all the time.
+	-- (In a pcall: if a Studio version does not know this property, nothing breaks.)
+	pcall(function()
+		humanoid.EvaluateStateMachine = false
+	end)
+	model:SetAttribute("IsFollowerCharacter", true)
+	model:SetAttribute("FollowerId", followerId)
+	model:SetAttribute("RealAvatar", real)
+	Util.tag(model, CHARACTER_TAG)
+	pcall(function()
+		model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
+	end)
+	return root
+end
+
+-- Returns true when the character now stands next to the house.
+local function place(followerId, model, entry, real, userId, identity)
+	local spot = entry.model:FindFirstChild("NpcSpot")
+	local root = spot and prepare(model, followerId, real)
+	if not root then
+		model:Destroy()
+		return false
+	end
+	local ground = spot.CFrame * CFrame.new(0, -spot.Size.Y / 2, 0) -- the lawn surface, turned like the house (facing the street)
+	model:PivotTo(ground * CFrame.new(0, standHeight(model, root) + 0.03, 0))
+	model.Parent = folder
+	HouseInteraction.attach(model, followerId)
+
+	local old = npcs[followerId]
+	npcs[followerId] = { model = model, identity = identity, real = real, userId = userId }
+	if old and old.model then
+		old.model:Destroy()
+	end
+	return true
+end
+
+local function drop(followerId)
+	pending[followerId] = nil
+	failures[followerId] = nil
+	local npc = npcs[followerId]
+	if npc then
+		npcs[followerId] = nil
+		if npc.model then
+			npc.model:Destroy()
+		end
+	end
+end
+
+----------------------------------------------------------------------
+-- the work queue
+----------------------------------------------------------------------
+local function request(followerId)
+	if pending[followerId] == nil or pending[followerId] > os.time() then
+		pending[followerId] = os.time()
+	end
+	reportDue = true
+end
+
+local function playerPositions()
+	local list = {}
+	for _, player in ipairs(Players:GetPlayers()) do
+		local character = player.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart")
+		if root then
+			list[#list + 1] = root.Position
+		end
+	end
+	return list
+end
+
+-- The follower to work on next: the house closest to a player (or the lowest plot when nobody is in the game).
+local function takeNext()
+	local now = os.time()
+	if now < pausedUntil then
+		return nil
+	end
+	local houses = FollowerSync.getHouses()
+	local positions = playerPositions()
+	local bestId, bestScore = nil, nil
+	for id, notBefore in pairs(pending) do
+		local entry = houses[id]
+		if not entry then
+			pending[id] = nil
+		elseif notBefore <= now and not inflight[id] then
+			local score = entry.data.plot_number
+			local anchor = entry.model.PrimaryPart
+			if #positions > 0 and anchor then
+				local here = anchor.Position
+				local nearest = math.huge
+				for _, position in ipairs(positions) do
+					local distance = (position - here).Magnitude
+					if distance < nearest then
+						nearest = distance
+					end
+				end
+				score = nearest + entry.data.plot_number * 0.001
+			end
+			if not bestScore or score < bestScore then
+				bestId, bestScore = id, score
+			end
+		end
+	end
+	if bestId then
+		pending[bestId] = nil
+	end
+	return bestId
+end
+
+local function retryLater(followerId, identity, data, problem)
+	local info = failures[followerId]
+	if not info or info.identity ~= identity then
+		info = { identity = identity, count = 0 } -- a new Roblox name starts again with short waits
+		failures[followerId] = info
+	end
+	info.count = info.count + 1
+	local seconds = RETRY_SECONDS[math.min(info.count, #RETRY_SECONDS)]
+	if problem and looksLikeRateLimit(problem) then
+		pausedUntil = os.time() + RATE_LIMIT_PAUSE
+	end
+	pending[followerId] = os.time() + seconds
+	if info.count <= 2 or Config.Debug then
+		Util.warn(string.format(
+			"Could not load the Roblox avatar of @%s (%s). A plain character stands there for now; trying again in about %d minute(s).",
+			data.display_name, tostring(problem), math.max(1, math.floor(seconds / 60))
+		))
+	end
+end
+
+-- Does all the work for one follower. Returns "real" when Roblox was asked, otherwise "instant".
+local function process(followerId)
+	local entry = FollowerSync.getHouses()[followerId]
+	if not entry then
+		return "instant"
+	end
+	local identity = identityOf(entry.data)
+	local model, userId, problem = nil, nil, nil
+	local real = false
+	if identity then
+		model, userId, problem = buildReal(entry.data)
+		real = (model ~= nil)
+	end
+	local keepStanding = false
+	if not model then
+		local existing = npcs[followerId]
+		if existing and existing.identity == identity and existing.model and existing.model.Parent then
+			keepStanding = true -- the plain character that is already there stays (no flicker on every retry)
+		else
+			local defaultProblem
+			model, defaultProblem = makeDefault(followerId)
+			problem = problem or defaultProblem
+		end
+	end
+
+	-- Roblox may have taken a moment: is this follower still here, with the same Roblox name?
+	local current = FollowerSync.getHouses()[followerId]
+	if not current or identityOf(current.data) ~= identity then
+		if model then
+			model:Destroy()
+		end
+		if current then
+			request(followerId)
+		end
+		return identity and "real" or "instant"
+	end
+
+	if model then
+		if not place(followerId, model, current, real, userId, identity) then
+			if not npcs[followerId] then
+				pending[followerId] = os.time() + 300 -- this house has no spot for a character (should not happen): try again later
+			end
+			return identity and "real" or "instant"
+		end
+		pending[followerId] = nil
+	end
+	if identity and real then
+		failures[followerId] = nil
+	elseif identity then
+		retryLater(followerId, identity, current.data, problem)
+	elseif not model and not keepStanding then
+		pending[followerId] = os.time() + 60 -- not even a default character could be made: try again in a minute
+	end
+	return identity and "real" or "instant"
+end
+
+local function report()
+	local real, plain = 0, 0
+	for _, npc in pairs(npcs) do
+		if npc.real then
+			real = real + 1
+		else
+			plain = plain + 1
+		end
+	end
+	local later = 0
+	for _ in pairs(pending) do
+		later = later + 1
+	end
+	local extra = (later > 0) and string.format(" %d will be tried again later.", later) or ""
+	Util.log(string.format("Characters ready: %d with a real Roblox avatar, %d plain.%s", real, plain, extra))
+end
+
+local function workerLoop()
+	local quick = 0
+	while true do
+		local id = takeNext()
+		if not id then
+			quick = 0
+			if reportDue and busyWorkers == 0 and Util.now() - lastReport >= REPORT_GAP then
+				reportDue = false
+				lastReport = Util.now()
+				report()
+			end
+			task.wait(0.5)
+		else
+			busyWorkers = busyWorkers + 1
+			inflight[id] = true
+			local ok, kind = pcall(process, id)
+			inflight[id] = nil
+			busyWorkers = busyWorkers - 1
+			if not ok then
+				Util.warn("A character could not be made: " .. tostring(kind))
+				pending[id] = os.time() + 300
+				kind = "real"
+			end
+			if kind == "real" then
+				task.wait(0.3) -- a breather after talking to Roblox
+			else
+				quick = quick + 1
+				if quick % 8 == 0 then
+					task.wait()
+				end
+			end
+		end
+	end
+end
+
+----------------------------------------------------------------------
+-- public
+----------------------------------------------------------------------
+function Characters.getNpc(followerId)
+	local npc = npcs[followerId]
+	return npc and npc.model or nil
+end
+
+function Characters.getStats()
+	local real, plain, waiting = 0, 0, 0
+	for _, npc in pairs(npcs) do
+		if npc.real then
+			real = real + 1
+		else
+			plain = plain + 1
+		end
+	end
+	for _ in pairs(pending) do
+		waiting = waiting + 1
+	end
+	return { real = real, plain = plain, waiting = waiting }
+end
+
+function Characters.init()
+	if not Config.ShowCharacters then
+		Util.log("Characters are turned off in Config (ShowCharacters = false).")
+		return
+	end
+	folder = Instance.new("Folder")
+	folder.Name = "Characters"
+	local animationDistance = Util.number(Config.CharacterAnimationDistance, 160, 20, 2000)
+	folder:SetAttribute("AnimationDistance", animationDistance)
+	-- phones and tablets get a smaller circle, so a big city stays smooth on them
+	folder:SetAttribute("MobileAnimationDistance", math.max(20, animationDistance * Util.number(Config.MobileAnimationFactor, 0.6, 0.2, 1)))
+	folder.Parent = CityLayout.getRoot()
+
+	FollowerSync.onHouseAdded(function(id)
+		request(id)
+	end)
+	FollowerSync.onHouseUpdated(function(id, entry)
+		local npc = npcs[id]
+		if not npc or npc.identity ~= identityOf(entry.data) then
+			request(id)
+		end
+	end)
+	FollowerSync.onHouseRemoved(function(id)
+		drop(id)
+	end)
+
+	local workers = math.floor(Util.number(Config.AvatarLoadsAtOnce, 2, 1, 4))
+	for _ = 1, workers do
+		task.spawn(workerLoop)
+	end
+end
+
+return Characters
+]]></ProtectedString>
+			</Properties>
+		</Item>
+		<Item class="ModuleScript" referent="RBX35BD344C04A6578BBA2A2B7334C2A5E4">
+			<Properties>
+				<string name="Name">PlayerHomes</string>
+				<ProtectedString name="Source"><![CDATA[--[[
+FOLLOWER CITY  -  PlayerHomes
+TYPE: ModuleScript      NAME: PlayerHomes      PARENT: Main (the Script inside ServerScriptService)
+
+When a player joins whose Roblox username matches the Roblox username of a follower, this script:
+  - puts them on the sidewalk in front of their own house (also every time they respawn),
+  - tells their own screen (and nobody else's) which house is theirs, so it gets a glowing outline
+    and a welcome message.
+Players who are not followers simply start in the town square.
+
+You never need to edit this one.
+]]
+
+local Players = game:GetService("Players")
+
+local Config = require(script.Parent.Config)
+local CityLayout = require(script.Parent.CityLayout)
+local FollowerSync = require(script.Parent.FollowerSync)
+local HouseInteraction = require(script.Parent.HouseInteraction)
+
+local PlayerHomes = {}
+
+local NEAR_SPAWN = 70 -- studs: a player this close to the town-square spawn is still moved home when their house shows up late
+
+local states = {} -- [player] = { homeId = followerId, teleported = the character that was already moved }
+local byName = {} -- [lowercase roblox username] = followerId
+local byUserId = {} -- [roblox user id] = followerId
+local refreshQueued = false
+
+----------------------------------------------------------------------
+-- which house belongs to which player?
+----------------------------------------------------------------------
+local function rebuildIndex()
+	byName, byUserId = {}, {}
+	local houses = FollowerSync.getHouses()
+	local function offer(index, key, id)
+		local current = index[key]
+		if not current or houses[id].data.plot_number < houses[current].data.plot_number then
+			index[key] = id -- if two followers share a Roblox name, the lower plot number wins
+		end
+	end
+	for id, entry in pairs(houses) do
+		local data = entry.data
+		if data.roblox_username then
+			offer(byName, string.lower(data.roblox_username), id)
+		end
+		if data.roblox_user_id then
+			offer(byUserId, data.roblox_user_id, id)
+		end
+	end
+end
+
+local function findHome(player)
+	return byUserId[player.UserId] or byName[string.lower(player.Name)]
+end
+
+----------------------------------------------------------------------
+-- moving a player to their house
+----------------------------------------------------------------------
+local function nearSpawn(character)
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if not root then
+		return false
+	end
+	local offset = root.Position - CityLayout.SpawnPosition
+	return Vector3.new(offset.X, 0, offset.Z).Magnitude < NEAR_SPAWN
+end
+
+-- Waits (a moment) for the area to be loaded on the player's screen, then moves the character. Run it with task.spawn.
+local function teleportHome(player, character)
+	local state = states[player]
+	if not state then
+		return
+	end
+	state.teleported = character
+	task.wait() -- let Roblox finish placing the newly spawned character before we move them
+	if player.Parent == nil or player.Character ~= character then
+		return
+	end
+	local root = character:FindFirstChild("HumanoidRootPart") or character:WaitForChild("HumanoidRootPart", 10)
+	if not root then
+		return
+	end
+	local entry = state.homeId and FollowerSync.getHouses()[state.homeId]
+	if not entry then
+		return
+	end
+	local stand = CityLayout.homeStand(entry.data.plot_number)
+	-- If the player's device is still loading that part of the city (StreamingEnabled), ask for it first.
+	pcall(function()
+		player:RequestStreamAroundAsync(stand.Position, 4)
+	end)
+	if player.Parent == nil or player.Character ~= character or root.Parent == nil then
+		return -- they left or respawned while we waited
+	end
+	entry = state.homeId and FollowerSync.getHouses()[state.homeId]
+	if not entry then
+		return
+	end
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local lift = math.max(3, (humanoid and humanoid.HipHeight or 2) + root.Size.Y / 2) + 0.5
+	local target = CityLayout.homeStand(entry.data.plot_number) * CFrame.new(0, lift, 0)
+	character:PivotTo(target)
+end
+
+-- Tells the player (and only that player's own screen) which house is theirs.
+local function setHome(player, id)
+	local state = states[player]
+	if not state then
+		return
+	end
+	local entry = id and FollowerSync.getHouses()[id] or nil
+	if not entry then
+		if state.homeId then
+			state.homeId = nil
+			HouseInteraction.setHome(player, nil)
+		end
+		return
+	end
+	HouseInteraction.setHome(player, {
+		id = id,
+		plot = entry.data.plot_number,
+		name = tostring(Config.SignPrefix or "") .. entry.data.display_name,
+		highlight = Config.HighlightOwnHouse ~= false,
+	})
+	if state.homeId == id then
+		return
+	end
+	state.homeId = id
+
+	-- The house showed up after the player had already spawned in the town square: take them home,
+	-- but only if they have not walked away yet.
+	if Config.SpawnAtOwnHouse then
+		local character = player.Character
+		if character and state.teleported ~= character and nearSpawn(character) then
+			task.spawn(teleportHome, player, character)
+		end
+	end
+end
+
+----------------------------------------------------------------------
+-- reacting to players and houses
+----------------------------------------------------------------------
+local function refreshAll()
+	rebuildIndex()
+	for _, player in ipairs(Players:GetPlayers()) do
+		if states[player] then
+			setHome(player, findHome(player))
+		end
+	end
+end
+
+-- Many houses can change in one check, so collect the changes and look at the players once.
+local function scheduleRefresh()
+	if refreshQueued then
+		return
+	end
+	refreshQueued = true
+	task.delay(0.2, function()
+		refreshQueued = false
+		refreshAll()
+	end)
+end
+
+local function addPlayer(player)
+	states[player] = {}
+	player.CharacterAdded:Connect(function(character)
+		local state = states[player]
+		if state and state.homeId and Config.SpawnAtOwnHouse then
+			task.spawn(teleportHome, player, character)
+		end
+	end)
+	rebuildIndex()
+	setHome(player, findHome(player))
+end
+
+function PlayerHomes.init()
+	FollowerSync.onHouseAdded(scheduleRefresh)
+	FollowerSync.onHouseUpdated(scheduleRefresh)
+	FollowerSync.onHouseRemoved(scheduleRefresh)
+	Players.PlayerAdded:Connect(addPlayer)
+	Players.PlayerRemoving:Connect(function(player)
+		states[player] = nil
+	end)
+	for _, player in ipairs(Players:GetPlayers()) do
+		addPlayer(player)
+	end
+end
+
+return PlayerHomes
+]]></ProtectedString>
+			</Properties>
+		</Item>
+		<Item class="ModuleScript" referent="RBXD435B2CA1040507ABF3D336FDEB738E1">
+			<Properties>
+				<string name="Name">Districts</string>
+				<ProtectedString name="Source"><![CDATA[--[[
+FOLLOWER CITY  -  Districts
+TYPE: ModuleScript      NAME: Districts      PARENT: Main (the Script inside ServerScriptService)
+
+Milestone districts that open by themselves when enough followers have a house:
+    100 followers  ->  Beach   (sand, sea, palm trees, a pier)
+    500 followers  ->  Hill    (a hill you can climb, with lamps, a flag and a telescope on top)
+   1000 followers  ->  Park    (fountain, pond, playground, benches)
+They sit just outside the edge of the city. When the city grows, they move outward with it
+(and carry any players who are standing in them). A signpost in the town square shows
+which way each district is and whether it is open yet.
+
+You never need to edit this one (change the numbers in Config).
+]]
+
+local Players = game:GetService("Players")
+
+local Config = require(script.Parent.Config)
+local Util = require(script.Parent.Util)
+local CityLayout = require(script.Parent.CityLayout)
+local HouseBuilder = require(script.Parent.HouseBuilder)
+local FollowerSync = require(script.Parent.FollowerSync)
+local HouseInteraction = require(script.Parent.HouseInteraction)
+
+local Districts = {}
+
+local V3 = Vector3.new
+local CF = CFrame.new
+local rgb = Color3.fromRGB
+local M = Enum.Material
+
+-- colors
+local SAND = rgb(238, 214, 160)
+local WET_SAND = rgb(214, 188, 136)
+local SEABED = rgb(214, 196, 150)
+local SEA = rgb(58, 150, 210)
+local WHITE = rgb(246, 246, 240)
+local RED = rgb(214, 66, 66)
+local WOOD = rgb(160, 114, 72)
+local WOOD_DARK = rgb(110, 78, 52)
+local DARK = rgb(44, 46, 52)
+local STONE = rgb(190, 190, 184)
+local STONE_DARK = rgb(132, 132, 136)
+local TRUNK = rgb(112, 80, 56)
+local PALM_TRUNK = rgb(150, 112, 78)
+local PALM_LEAF_A = rgb(58, 150, 72)
+local PALM_LEAF_B = rgb(84, 172, 84)
+local COCONUT = rgb(96, 64, 40)
+local GREENS = { rgb(70, 130, 70), rgb(86, 150, 76), rgb(58, 116, 84) }
+local FLOWERS = { rgb(235, 90, 110), rgb(255, 200, 60), rgb(250, 250, 250), rgb(170, 110, 220), rgb(255, 150, 60) }
+local UMBRELLAS = { rgb(222, 70, 70), rgb(250, 200, 60), rgb(60, 130, 220), rgb(245, 140, 50), rgb(70, 180, 140), rgb(200, 90, 200) }
+local SIGN_GREEN = rgb(13, 92, 69)
+local SIGN_GRAY = rgb(120, 124, 130)
+local LAMP_DAY = rgb(226, 226, 212)
+local WATER = rgb(70, 160, 210)
+local SOIL = rgb(88, 62, 44)
+local PATH_STONE = rgb(206, 200, 186)
+
+local folder = nil -- Workspace.FollowerCity.Districts
+local built = {} -- [name] = { model, anchor, half }
+local signs = {} -- [name] = { board, tip, guis }
+local firstRun = true
+local failedBefore = {}
+
+----------------------------------------------------------------------
+-- building blocks. A district has its own little coordinate system:
+--   x = across, y = up (0 = street level), d = how far OUTWARD from the edge of the city.
+----------------------------------------------------------------------
+local function at(x, y, d)
+	return CF(x, y, -d)
+end
+
+local function box(c, name, sx, sy, sz, x, y, d, color, material, collide, yaw)
+	return Util.part(c.model, {
+		name = name,
+		size = V3(sx, sy, sz),
+		cframe = c.anchor * at(x, y, d) * CFrame.Angles(0, yaw or 0, 0),
+		color = color,
+		material = material,
+		collide = collide,
+	})
+end
+
+-- A cylinder standing upright (Roblox cylinders lie on their side, so we turn them).
+local function cylinder(c, name, diameter, height, x, y, d, color, material, collide)
+	return Util.part(c.model, {
+		name = name,
+		shape = Enum.PartType.Cylinder,
+		size = V3(height, diameter, diameter),
+		cframe = c.anchor * at(x, y, d) * CFrame.Angles(0, 0, math.rad(90)),
+		color = color,
+		material = material,
+		collide = collide,
+	})
+end
+
+local function ball(c, name, diameter, x, y, d, color, material)
+	return Util.part(c.model, {
+		name = name,
+		shape = Enum.PartType.Ball,
+		size = V3(diameter, diameter, diameter),
+		cframe = c.anchor * at(x, y, d),
+		color = color,
+		material = material,
+	})
+end
+
+-- A flat board that runs from one point to another (ramps, slides).
+local function slab(c, name, x0, y0, d0, x1, y1, d1, width, thickness, color, material, collide)
+	local a = c.anchor * V3(x0, y0, -d0)
+	local b = c.anchor * V3(x1, y1, -d1)
+	return Util.part(c.model, {
+		name = name,
+		size = V3(width, thickness, (b - a).Magnitude),
+		cframe = CFrame.lookAt((a + b) / 2, b),
+		color = color,
+		material = material,
+		collide = collide,
+	})
+end
+
+local function tree(c, x, y, d, scale, salt)
+	cylinder(c, "TreeTrunk", 1.1 * scale, 4.2 * scale, x, y + 2.1 * scale, d, TRUNK, M.Wood, true)
+	ball(c, "TreeLeaves", 6 * scale, x, y + 6.4 * scale, d, Util.pick(GREENS, c.seed, salt), M.Grass)
+end
+
+-- A street lamp that glows at night. baseY = the height of the ground it stands on (0 = street level).
+local function lamp(c, x, d, baseY)
+	local y = baseY or 0
+	cylinder(c, "LampPost", 0.5, 6, x, y + 3, d, DARK, M.Metal, false)
+	local bulb = ball(c, "LampLight", 1.5, x, y + 6.4, d, LAMP_DAY, M.SmoothPlastic)
+	HouseBuilder.registerLamp(bulb)
+end
+
+local function bench(c, x, d, yaw)
+	box(c, "BenchSeat", 4.4, 0.35, 1.4, x, 1.35, d, WOOD, M.Wood, false, yaw)
+	local back = c.anchor * at(x, 2.25, d) * CFrame.Angles(0, yaw, 0) * CF(0, 0, 0.62)
+	Util.part(c.model, { name = "BenchBack", size = V3(4.4, 1.2, 0.25), cframe = back, color = WOOD, material = M.Wood, collide = false })
+	for _, side in ipairs({ -1.8, 1.8 }) do
+		local leg = c.anchor * at(x, 0.65, d) * CFrame.Angles(0, yaw, 0) * CF(side, 0, 0)
+		Util.part(c.model, { name = "BenchLeg", size = V3(0.35, 1.3, 1.3), cframe = leg, color = DARK, material = M.Metal, collide = false })
+	end
+end
+
+local function flowerBed(c, x, d, width, salt)
+	box(c, "FlowerBed", width, 0.5, 3, x, 0.27, d, SOIL, M.SmoothPlastic, false)
+	local count = math.max(3, math.floor(width / 1.1))
+	for i = 1, count do
+		local fx = x - width / 2 + (i - 0.5) * (width / count)
+		local fd = d + ((i % 2 == 0) and 0.5 or -0.5)
+		ball(c, "Flower", 0.8, fx, 0.9, fd, Util.pick(FLOWERS, c.seed, salt + i), M.SmoothPlastic)
+	end
+end
+
+-- The big sign at the entrance of a district. It faces the city.
+local function entranceSign(c, title, line, x, d)
+	for _, dx in ipairs({ -6, 6 }) do
+		box(c, "SignPost", 0.6, 5.6, 0.6, x + dx, 2.8, d, WOOD_DARK, M.Wood, false)
+	end
+	local board = Util.part(c.model, {
+		name = "EntranceBoard",
+		size = V3(15, 4.2, 0.5),
+		cframe = c.anchor * at(x, 6.3, d) * CFrame.Angles(0, math.pi, 0),
+		color = SIGN_GREEN,
+		collide = false,
+	})
+	Util.signText(board, { { text = title, height = 0.5 }, { text = line, height = 0.24 } }, Enum.NormalId.Front, 1080, 300)
+end
+
+----------------------------------------------------------------------
+-- BEACH
+----------------------------------------------------------------------
+local function palm(c, x, d, height, index)
+	local lean = math.rad(4 + Util.rand(c.seed, index, 9))
+	local yaw = math.rad(Util.rand(c.seed, index + 20, 360))
+	local base = c.anchor * at(x, 0, d) * CFrame.Angles(0, yaw, 0)
+	local tilt = CFrame.Angles(0, 0, lean)
+	Util.part(c.model, {
+		name = "PalmTrunk",
+		shape = Enum.PartType.Cylinder,
+		size = V3(height, 1.1, 1.1),
+		cframe = base * tilt * CF(0, height / 2, 0) * CFrame.Angles(0, 0, math.rad(90)),
+		color = PALM_TRUNK,
+		material = M.Wood,
+		collide = true,
+	})
+	local crown = base * tilt * CF(0, height, 0)
+	for i = 0, 5 do
+		Util.part(c.model, {
+			name = "PalmLeaf",
+			size = V3(2.4, 0.15, 7.5),
+			cframe = crown * CFrame.Angles(0, math.rad(60 * i), 0) * CFrame.Angles(math.rad(-24), 0, 0) * CF(0, 0, -3.6),
+			color = (i % 2 == 0) and PALM_LEAF_A or PALM_LEAF_B,
+			material = M.Grass,
+			collide = false,
+		})
+	end
+	for _, side in ipairs({ -0.5, 0.5 }) do
+		Util.part(c.model, {
+			name = "Coconut",
+			shape = Enum.PartType.Ball,
+			size = V3(0.9, 0.9, 0.9),
+			cframe = crown * CF(side, -0.4, 0),
+			color = COCONUT,
+			material = M.Wood,
+			collide = false,
+		})
+	end
+end
+
+local function umbrella(c, x, d, index)
+	local color = UMBRELLAS[((index - 1) % #UMBRELLAS) + 1]
+	cylinder(c, "UmbrellaPole", 0.3, 7, x, 3.5, d, WHITE, M.SmoothPlastic, false)
+	cylinder(c, "UmbrellaTop", 9, 0.35, x, 7.0, d, color, M.Fabric, false)
+	cylinder(c, "UmbrellaTop", 5.4, 0.35, x, 7.3, d, WHITE, M.Fabric, false)
+	ball(c, "UmbrellaKnob", 0.7, x, 7.65, d, color, M.SmoothPlastic)
+	box(c, "BeachTowel", 3.2, 0.06, 6.4, x + 2.6, 0.07, d + 3.4, color, M.Fabric, false, math.rad(Util.rand(c.seed, index, 40) - 20))
+end
+
+local function lifeguardTower(c, x, d)
+	for _, sx in ipairs({ -2, 2 }) do
+		for _, sd in ipairs({ -2, 2 }) do
+			box(c, "TowerLeg", 0.5, 6.4, 0.5, x + sx, 3.2, d + sd, WHITE, M.SmoothPlastic, true)
+		end
+	end
+	box(c, "TowerBrace", 4.6, 0.3, 0.3, x, 2.4, d - 2, RED, M.SmoothPlastic, false)
+	box(c, "TowerBrace", 4.6, 0.3, 0.3, x, 2.4, d + 2, RED, M.SmoothPlastic, false)
+	box(c, "TowerFloor", 5.4, 0.4, 5.4, x, 6.6, d, WOOD, M.WoodPlanks, true)
+	box(c, "TowerBackWall", 5.4, 2.4, 0.3, x, 8.0, d + 2.6, WHITE, M.SmoothPlastic, true)
+	box(c, "TowerStripe", 5.4, 0.5, 0.34, x, 8.4, d + 2.6, RED, M.SmoothPlastic, false)
+	for _, sx in ipairs({ -2.6, 2.6 }) do
+		box(c, "TowerRail", 0.3, 1.2, 5.0, x + sx, 7.4, d, WHITE, M.SmoothPlastic, false)
+		box(c, "TowerPost", 0.3, 3.4, 0.3, x + sx, 8.5, d - 2.6, WHITE, M.SmoothPlastic, false)
+	end
+	box(c, "TowerRoof", 6.8, 0.4, 6.8, x, 10.4, d, RED, M.SmoothPlastic, false)
+	box(c, "TowerLadder", 0.3, 6.4, 1.6, x - 3.0, 3.2, d, WOOD_DARK, M.Wood, false)
+	cylinder(c, "TowerFlagPole", 0.2, 3, x + 2.8, 12.1, d + 2.8, WHITE, M.SmoothPlastic, false)
+	box(c, "TowerFlag", 0.08, 0.9, 1.6, x + 2.8, 13.0, d + 3.6, RED, M.Fabric, false)
+end
+
+local function volleyNet(c, x, d)
+	for _, sx in ipairs({ -5, 5 }) do
+		cylinder(c, "NetPost", 0.35, 5.2, x + sx, 2.6, d, WOOD_DARK, M.Wood, true)
+	end
+	local net = box(c, "Net", 10, 1.5, 0.1, x, 4.2, d, WHITE, M.Fabric, false)
+	net.Transparency = 0.45
+	box(c, "NetTape", 10, 0.2, 0.14, x, 5.0, d, WHITE, M.Fabric, false)
+end
+
+local function sandcastle(c, x, d)
+	box(c, "CastleBase", 7, 2, 7, x, 1.0, d, WET_SAND, M.Sand, true)
+	for _, sx in ipairs({ -3.5, 3.5 }) do
+		for _, sd in ipairs({ -3.5, 3.5 }) do
+			cylinder(c, "CastleTower", 1.8, 3.6, x + sx, 1.8, d + sd, WET_SAND, M.Sand, true)
+			cylinder(c, "CastleTowerTop", 2.3, 0.5, x + sx, 3.85, d + sd, WET_SAND, M.Sand, false)
+		end
+	end
+	box(c, "CastleKeep", 3.2, 4.2, 3.2, x, 4.1, d, WET_SAND, M.Sand, true)
+	cylinder(c, "CastleFlagPole", 0.15, 2.4, x, 7.3, d, WHITE, M.SmoothPlastic, false)
+	box(c, "CastleFlag", 1.4, 0.8, 0.08, x + 0.8, 7.9, d, RED, M.Fabric, false)
+end
+
+local function pier(c, x, d0, d1)
+	local length = d1 - d0
+	box(c, "PierDeck", 5, 0.3, length, x, 0.35, (d0 + d1) / 2, WOOD, M.WoodPlanks, true)
+	local k = 0
+	while d0 + 1 + k * 6 <= d1 do
+		for _, sx in ipairs({ -2.2, 2.2 }) do
+			cylinder(c, "PierPost", 0.6, 2.4, x + sx, 0.4, d0 + 1 + k * 6, WOOD_DARK, M.Wood, false)
+		end
+		k = k + 1
+	end
+	for _, sx in ipairs({ -2.2, 2.2 }) do
+		box(c, "PierRope", 0.14, 0.14, length, x + sx, 1.25, (d0 + d1) / 2, rgb(226, 214, 180), M.Fabric, false)
+	end
+	cylinder(c, "PierLampPost", 0.4, 5, x, 3, d1 - 1.5, DARK, M.Metal, false)
+	local bulb = ball(c, "LampLight", 1.4, x, 5.8, d1 - 1.5, LAMP_DAY, M.SmoothPlastic)
+	HouseBuilder.registerLamp(bulb)
+end
+
+local function buildBeach(c)
+	local seaStart = 70
+	local seaDepth = math.max(30, Util.number(Config.OuterMargin, 160, 40, 1000) - seaStart)
+	box(c, "Sand", 150, 1, 70, 0, -0.48, 35, SAND, M.Sand, true)
+	box(c, "WetSand", 150, 0.06, 8, 0, 0.05, 66, WET_SAND, M.Sand, true)
+	box(c, "SeaBed", 300, 0.4, seaDepth, 0, -0.25, seaStart + seaDepth / 2, SEABED, M.Sand, true)
+	local sea = box(c, "Sea", 300, 0.34, seaDepth, 0, 0.13, seaStart + seaDepth / 2, SEA, M.Glass, false)
+	sea.Transparency = 0.4
+	box(c, "Promenade", 140, 0.3, 5, 0, 0.12, 4, WOOD, M.WoodPlanks, true)
+
+	local palms = { { -66, 8, 11 }, { -44, 58, 12 }, { -30, 14, 10 }, { 30, 12, 12 }, { 62, 30, 11 }, { 52, 60, 10 }, { -64, 42, 12 }, { 6, 60, 10 } }
+	for i, p in ipairs(palms) do
+		palm(c, p[1], p[2], p[3], i)
+	end
+	local umbrellas = { { -50, 32 }, { -26, 46 }, { -8, 30 }, { 12, 46 }, { 44, 24 }, { 62, 48 } }
+	for i, u in ipairs(umbrellas) do
+		umbrella(c, u[1], u[2], i)
+	end
+	lifeguardTower(c, -66, 24)
+	volleyNet(c, 36, 40)
+	sandcastle(c, -38, 24)
+	ball(c, "BeachBall", 2.4, -14, 1.2, 38, RED, M.SmoothPlastic)
+	pier(c, 26, 50, 104)
+	local rocks = { { -60, 66, 4.2 }, { -52, 69, 3 }, { 40, 66, 3.6 }, { 49, 69, 4.4 }, { 70, 64, 3.2 } }
+	for _, r in ipairs(rocks) do
+		ball(c, "Rock", r[3], r[1], r[3] * 0.3, r[2], STONE_DARK, M.Granite).CanCollide = true
+	end
+	entranceSign(c, "BEACH", string.format("Opened at %d followers!", c.threshold), -12, 4)
+end
+
+----------------------------------------------------------------------
+-- HILL
+----------------------------------------------------------------------
+local HILL_LAYERS = 24
+local HILL_STEP = 0.7
+local HILL_BASE = 116
+local HILL_SHRINK = 4.4
+
+local function buildHill(c)
+	local cd = 66 -- how far out the middle of the hill is
+	local top = HILL_LAYERS * HILL_STEP
+	for i = 0, HILL_LAYERS - 1 do
+		local t = i / (HILL_LAYERS - 1)
+		cylinder(c, "HillStep", HILL_BASE - i * HILL_SHRINK, HILL_STEP, 0, HILL_STEP * (i + 0.5), cd,
+			rgb(86 + 46 * t, 146 + 40 * t, 78 + 22 * t), M.Grass, true)
+	end
+	local function onStep(i, degrees, inset)
+		local radius = (HILL_BASE - i * HILL_SHRINK) / 2 - inset
+		local phi = math.rad(degrees)
+		return radius * math.sin(phi), cd - radius * math.cos(phi), HILL_STEP * (i + 1)
+	end
+
+	-- stepping stones that wind up the hill (a path to follow)
+	for i = 0, HILL_LAYERS - 2 do
+		local degrees = i * 26
+		local x, d, y = onStep(i, degrees, HILL_SHRINK / 4)
+		box(c, "TrailStone", 2.4, 0.12, 3.6, x, y + 0.06, d, PATH_STONE, M.Concrete, true, math.rad(degrees) - math.pi / 2)
+	end
+
+	-- lamps along the trail (so the hill is not dark at night); they glow like all the other street lamps
+	for _, i in ipairs({ 3, 8, 13, 18 }) do
+		local x, d, y = onStep(i, i * 26 + 13, 0.6)
+		lamp(c, x, d, y)
+	end
+
+	-- trees on the lower steps (layer, angle)
+	local trees = { { 2, 150 }, { 2, 250 }, { 4, 160 }, { 4, 300 }, { 6, 20 }, { 6, 230 }, { 8, 90 }, { 8, 330 }, { 10, 170 }, { 10, 330 } }
+	for i, t in ipairs(trees) do
+		local x, d, y = onStep(t[1], t[2], 1.2)
+		tree(c, x, y, d, 0.75 + 0.05 * Util.rand(c.seed, i, 5), i)
+	end
+
+	-- rocks around the bottom
+	local rocks = { { 40, 3.4 }, { 100, 4.4 }, { 150, 3 }, { 200, 4 }, { 250, 3.2 }, { 310, 4.6 } }
+	for _, r in ipairs(rocks) do
+		local phi = math.rad(r[1])
+		local radius = HILL_BASE / 2 + 1.5
+		ball(c, "Rock", r[2], radius * math.sin(phi), r[2] * 0.3, cd - radius * math.cos(phi), STONE_DARK, M.Granite).CanCollide = true
+	end
+
+	-- the top: stone circle, flag, bench, telescope, two lamps
+	cylinder(c, "SummitStone", 11, 0.25, 0, top + 0.125, cd, STONE, M.Cobblestone, true)
+	lamp(c, -3.8, cd + 2.6, top + 0.25)
+	lamp(c, 1.2, cd + 4.8, top + 0.25)
+	cylinder(c, "FlagPole", 0.4, 10, 0, top + 5.2, cd, WHITE, M.Metal, false)
+	box(c, "Flag", 4.2, 2.4, 0.12, 2.3, top + 8.7, cd, RED, M.Fabric, false)
+	ball(c, "FlagTop", 0.8, 0, top + 10.4, cd, rgb(240, 200, 60), M.Metal)
+	bench(c, -3.4, cd - 2.6, math.rad(20))
+	bench(c, 3.6, cd + 2.4, math.rad(200))
+	cylinder(c, "TelescopeStand", 0.5, 3.2, 3.6, top + 1.6, cd - 2.6, DARK, M.Metal, false)
+	local tube = c.anchor * at(3.6, top + 3.5, cd - 2.6) * CFrame.Angles(math.rad(-18), math.rad(30), 0)
+	Util.part(c.model, { name = "TelescopeTube", size = V3(0.7, 0.7, 2.8), cframe = tube, color = rgb(170, 130, 60), material = M.Metal, collide = false })
+
+	entranceSign(c, "HILL", string.format("Opened at %d followers!", c.threshold), -12, 4)
+end
+
+----------------------------------------------------------------------
+-- PARK
+----------------------------------------------------------------------
+local function fountain(c, x, d)
+	cylinder(c, "FountainBasin", 14, 1.0, x, 0.73, d, STONE, M.Concrete, true)
+	local water = cylinder(c, "FountainWater", 12.4, 0.2, x, 1.15, d, WATER, M.Glass, false)
+	water.Transparency = 0.35
+	cylinder(c, "FountainPedestal", 2.4, 3.6, x, 3.03, d, STONE, M.Concrete, true)
+	cylinder(c, "FountainBowl", 6, 0.7, x, 5.0, d, STONE, M.Concrete, false)
+	local upper = cylinder(c, "FountainUpperWater", 5.2, 0.2, x, 5.3, d, WATER, M.Glass, false)
+	upper.Transparency = 0.35
+	cylinder(c, "FountainSpout", 0.8, 2.2, x, 6.4, d, STONE, M.Concrete, false)
+	local spray = ball(c, "FountainSpray", 2.4, x, 7.8, d, rgb(205, 232, 255), M.Glass)
+	spray.Transparency = 0.45
+end
+
+local function pond(c, x, d)
+	cylinder(c, "PondBed", 26, 0.05, x, 0.015, d, rgb(40, 92, 122), M.SmoothPlastic, false)
+	local water = cylinder(c, "PondWater", 26, 0.28, x, 0.16, d, WATER, M.Glass, false)
+	water.Transparency = 0.35
+	for k = 0, 13 do
+		local angle = math.rad(k * 360 / 14)
+		ball(c, "PondRock", 2.8, x + 13.4 * math.cos(angle), 0.5, d + 13.4 * math.sin(angle), STONE_DARK, M.Granite)
+	end
+	for i, spot in ipairs({ { -4, 3 }, { 2, -5 }, { 5, 4 } }) do
+		cylinder(c, "LilyPad", 2.4, 0.06, x + spot[1], 0.33, d + spot[2], rgb(70, 150, 70), M.Grass, false)
+		if i == 2 then
+			ball(c, "LilyFlower", 0.7, x + spot[1], 0.55, d + spot[2], rgb(250, 160, 200), M.SmoothPlastic)
+		end
+	end
+	for _, duck in ipairs({ { -4.5, -2 }, { 4, 6 } }) do
+		ball(c, "DuckBody", 1.7, x + duck[1], 0.55, d + duck[2], WHITE, M.SmoothPlastic)
+		ball(c, "DuckHead", 0.95, x + duck[1] + 0.7, 1.3, d + duck[2], WHITE, M.SmoothPlastic)
+		box(c, "DuckBeak", 0.5, 0.2, 0.4, x + duck[1] + 1.3, 1.25, d + duck[2], rgb(250, 160, 40), M.SmoothPlastic, false)
+	end
+end
+
+local function playground(c)
+	-- swing set
+	for _, sx in ipairs({ 39, 53 }) do
+		for _, sd in ipairs({ 96, 100 }) do
+			box(c, "SwingPost", 0.5, 7.4, 0.5, sx, 3.7, sd, rgb(70, 130, 210), M.Metal, false)
+		end
+	end
+	box(c, "SwingBar", 15, 0.5, 0.5, 46, 7.4, 98, rgb(70, 130, 210), M.Metal, false)
+	for _, sx in ipairs({ 43, 49 }) do
+		box(c, "SwingChain", 0.12, 5, 0.12, sx - 0.7, 4.9, 98, DARK, M.Metal, false)
+		box(c, "SwingChain", 0.12, 5, 0.12, sx + 0.7, 4.9, 98, DARK, M.Metal, false)
+		box(c, "SwingSeat", 1.8, 0.25, 0.9, sx, 2.3, 98, rgb(240, 190, 60), M.SmoothPlastic, false)
+	end
+	-- slide
+	for _, sx in ipairs({ 48.6, 51.4 }) do
+		for _, sd in ipairs({ 82.6, 85.4 }) do
+			box(c, "SlidePost", 0.4, 4.2, 0.4, sx, 2.1, sd, WOOD_DARK, M.Wood, false)
+		end
+	end
+	box(c, "SlidePlatform", 3.2, 0.3, 3.2, 50, 4.2, 84, WOOD, M.WoodPlanks, true)
+	box(c, "SlideLadder", 2.2, 4.2, 0.2, 50, 2.1, 82.3, rgb(240, 190, 60), M.SmoothPlastic, false)
+	slab(c, "SlideRamp", 50, 4.15, 85.4, 50, 0.5, 93, 2.4, 0.25, RED, M.SmoothPlastic, true)
+	-- sandbox
+	for _, side in ipairs({ -4.2, 4.2 }) do
+		box(c, "SandboxSide", 9, 0.7, 0.6, 36, 0.35, 84 + side, WOOD, M.Wood, false)
+		box(c, "SandboxSide", 0.6, 0.7, 8.4, 36 + side, 0.35, 84, WOOD, M.Wood, false)
+	end
+	box(c, "SandboxSand", 8.4, 0.5, 8.4, 36, 0.27, 84, SAND, M.Sand, false)
+	cylinder(c, "ToyBucket", 1.1, 0.9, 34.5, 0.9, 83, rgb(220, 70, 70), M.SmoothPlastic, false)
+	-- seesaw
+	box(c, "SeesawBase", 0.8, 1.4, 1.6, 36, 0.7, 100, DARK, M.Metal, false)
+	local plank = c.anchor * at(36, 1.45, 100) * CFrame.Angles(0, 0, math.rad(12))
+	Util.part(c.model, { name = "SeesawPlank", size = V3(9, 0.35, 1.2), cframe = plank, color = rgb(240, 190, 60), material = M.SmoothPlastic, collide = false })
+end
+
+local function gazebo(c, x, d)
+	cylinder(c, "GazeboFloor", 11, 0.4, x, 0.22, d, WHITE, M.Concrete, true)
+	for k = 0, 5 do
+		local angle = math.rad(k * 60)
+		cylinder(c, "GazeboPillar", 0.6, 6.4, x + 4.8 * math.cos(angle), 3.6, d + 4.8 * math.sin(angle), WHITE, M.SmoothPlastic, false)
+	end
+	cylinder(c, "GazeboRoof", 13, 0.6, x, 7.1, d, rgb(60, 140, 150), M.Slate, false)
+	cylinder(c, "GazeboRoofTop", 7, 0.6, x, 7.7, d, rgb(60, 140, 150), M.Slate, false)
+	ball(c, "GazeboKnob", 1, x, 8.3, d, rgb(240, 200, 60), M.Metal)
+	bench(c, x, d + 1.5, math.rad(180))
+end
+
+local function buildPark(c)
+	box(c, "Lawn", 150, 1, 124, 0, -0.48, 62, rgb(120, 178, 96), M.Grass, true)
+	box(c, "MainPath", 6, 0.1, 124, 0, 0.07, 62, PATH_STONE, M.Concrete, true)
+	box(c, "CrossPath", 150, 0.1, 6, 0, 0.075, 62, PATH_STONE, M.Concrete, true)
+	cylinder(c, "Plaza", 26, 0.2, 0, 0.13, 62, rgb(220, 214, 198), M.Cobblestone, true)
+	fountain(c, 0, 62)
+	pond(c, -42, 86)
+	playground(c)
+	gazebo(c, -44, 36)
+
+	for _, b in ipairs({ { -6.5, 22, -math.pi / 2 }, { 6.5, 22, math.pi / 2 }, { -6.5, 104, -math.pi / 2 }, { 6.5, 104, math.pi / 2 },
+		{ -30, 56.8, 0 }, { 30, 56.8, 0 }, { -30, 67.2, math.pi }, { 30, 67.2, math.pi } }) do
+		bench(c, b[1], b[2], b[3])
+	end
+	local trees = {
+		{ -68, 12, 1.2 }, { -68, 50, 1.1 }, { -66, 100, 1.2 }, { 68, 12, 1.1 }, { 68, 48, 1.2 }, { 68, 112, 1.1 },
+		{ -50, 114, 1.0 }, { -28, 112, 1.2 }, { 28, 114, 1.1 }, { 50, 116, 1.2 }, { -54, 14, 1.0 }, { -28, 10, 0.9 },
+		{ 26, 10, 1.0 }, { 52, 12, 1.0 }, { -20, 98, 0.9 }, { 22, 96, 1.0 }, { -20, 34, 1.0 }, { 22, 36, 0.9 },
+	}
+	for i, t in ipairs(trees) do
+		tree(c, t[1], 0, t[2], t[3], i)
+	end
+	for _, d in ipairs({ 12, 36, 88, 112 }) do
+		lamp(c, -4.2, d)
+		lamp(c, 4.2, d)
+	end
+	for i, f in ipairs({ { -20, 53 }, { 20, 53 }, { -20, 71 }, { 20, 71 }, { -14, 14 }, { 14, 14 } }) do
+		flowerBed(c, f[1], f[2], 6, i * 10)
+	end
+	entranceSign(c, "PARK", string.format("Opened at %d followers!", c.threshold), -12, 4)
+end
+
+----------------------------------------------------------------------
+-- the list of districts
+----------------------------------------------------------------------
+local DEFS = {
+	{ name = "Beach", key = "BeachAt", default = 100, dir = V3(0, 0, 1), build = buildBeach, seed = 1 },
+	{ name = "Hill", key = "HillAt", default = 500, dir = V3(1, 0, 0), build = buildHill, seed = 2 },
+	{ name = "Park", key = "ParkAt", default = 1000, dir = V3(0, 0, -1), build = buildPark, seed = 3 },
+}
+
+local function thresholdOf(def)
+	return math.floor(Util.number(Config[def.key], def.default, 1, 10000000))
+end
+
+local function currentCount()
+	local pretend = math.floor(Util.number(Config.PretendFollowerCount, 0, 0, 10000000))
+	if pretend > 0 then
+		return pretend
+	end
+	return FollowerSync.getCount()
+end
+
+-- Where a district's local coordinate system sits: on the middle of the city's outer edge, looking outward.
+local function anchorFor(def, half)
+	local origin = def.dir * half
+	return CFrame.lookAt(origin, origin + def.dir)
+end
+
+----------------------------------------------------------------------
+-- players standing in a district
+----------------------------------------------------------------------
+local function playersInside(anchor)
+	local found = {}
+	local depth = Util.number(Config.OuterMargin, 160, 40, 1000) + 20
+	for _, player in ipairs(Players:GetPlayers()) do
+		local character = player.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart")
+		if root then
+			local p = anchor:PointToObjectSpace(root.Position)
+			if math.abs(p.X) <= 160 and -p.Z >= -3 and -p.Z <= depth and p.Y >= -5 and p.Y <= 60 then
+				found[#found + 1] = { character = character, root = root, x = p.X }
+			end
+		end
+	end
+	return found
+end
+
+----------------------------------------------------------------------
+-- opening, moving and closing a district
+----------------------------------------------------------------------
+local function makeModel(def, anchor)
+	local model = Instance.new("Model")
+	model.Name = "District_" .. def.name
+	local c = { model = model, anchor = anchor, seed = def.seed, threshold = thresholdOf(def) }
+	local ok, err = pcall(def.build, c)
+	if not ok then
+		model:Destroy()
+		return nil, err
+	end
+	model:SetAttribute("District", def.name)
+	model:SetAttribute("OpensAt", c.threshold)
+	pcall(function()
+		model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
+	end)
+	model.Parent = folder
+	return model
+end
+
+local function setSign(def, open)
+	local entry = signs[def.name]
+	if not entry then
+		return
+	end
+	local color = open and SIGN_GREEN or SIGN_GRAY
+	entry.board.Color = color
+	entry.tip.Color = color
+	for _, gui in ipairs(entry.guis) do
+		gui.Line2.Text = open and "OPEN - this way!" or string.format("opens at %d followers", thresholdOf(def))
+		gui.Line2.TextColor3 = open and rgb(170, 255, 190) or rgb(222, 222, 222)
+	end
+end
+
+local function openDistrict(def, half, announce)
+	local anchor = anchorFor(def, half)
+	local model, err = makeModel(def, anchor)
+	if not model then
+		if not failedBefore[def.name] then
+			failedBefore[def.name] = true
+			Util.warn(string.format("The %s district could not be built: %s", def.name, tostring(err)))
+		end
+		return
+	end
+	built[def.name] = { model = model, anchor = anchor, half = half }
+	Util.log(string.format("%s district is open (%d followers).", def.name, thresholdOf(def)))
+	if announce then
+		HouseInteraction.toastAll(string.format("New district unlocked: %s! The city reached %d followers.", def.name, thresholdOf(def)))
+	end
+end
+
+-- The city got bigger: build the district again further out and carry the players who stand in it.
+local function moveDistrict(def, state, half)
+	local newAnchor = anchorFor(def, half)
+	local passengers = playersInside(state.anchor)
+	local model, err = makeModel(def, newAnchor)
+	if not model then
+		if not failedBefore[def.name] then
+			failedBefore[def.name] = true
+			Util.warn(string.format("The %s district could not be moved: %s", def.name, tostring(err)))
+		end
+		return
+	end
+	local shift = newAnchor * state.anchor:Inverse()
+	for _, p in ipairs(passengers) do
+		p.character:PivotTo(shift * p.root.CFrame)
+	end
+	state.model:Destroy()
+	state.model = model
+	state.anchor = newAnchor
+	state.half = half
+	Util.log(string.format("The city grew, so the %s district moved outward.", def.name))
+end
+
+local function closeDistrict(def, state)
+	for _, p in ipairs(playersInside(state.anchor)) do
+		p.character:PivotTo(state.anchor * CF(math.clamp(p.x, -40, 40), 4, 6)) -- back onto the road
+	end
+	state.model:Destroy()
+	built[def.name] = nil
+	Util.log(string.format("%s district closed (fewer than %d followers now).", def.name, thresholdOf(def)))
+end
+
+----------------------------------------------------------------------
+-- the signpost in the town square
+----------------------------------------------------------------------
+local SIGNPOST_X, SIGNPOST_Z = -13, 4
+
+local function buildSignpost()
+	local root = CityLayout.getRoot()
+	local square = root and root:FindFirstChild("TownSquare")
+	if not square then
+		return
+	end
+	local model = Instance.new("Model")
+	model.Name = "DistrictSignpost"
+	local ground = CityLayout.SidewalkTop
+	Util.part(model, {
+		name = "SignpostPole",
+		shape = Enum.PartType.Cylinder,
+		size = V3(11.4, 0.9, 0.9),
+		cframe = CF(SIGNPOST_X, ground + 5.7, SIGNPOST_Z) * CFrame.Angles(0, 0, math.rad(90)),
+		color = WOOD_DARK,
+		material = M.Wood,
+		collide = true,
+	})
+	for index, def in ipairs(DEFS) do
+		local y = ground + 5.2 + (index - 1) * 2.2
+		local center = V3(SIGNPOST_X, y, SIGNPOST_Z) + def.dir * 4.8
+		local board = Util.part(model, {
+			name = def.name .. "Board",
+			size = V3(0.3, 1.8, 9),
+			cframe = CFrame.lookAt(center, center + def.dir),
+			color = SIGN_GRAY,
+			collide = false,
+		})
+		local tipAt = center + def.dir * 4.5
+		local tip = Util.part(model, {
+			name = def.name .. "Tip",
+			size = V3(0.3, 1.27, 1.27),
+			cframe = CFrame.lookAt(tipAt, tipAt + def.dir) * CFrame.Angles(math.rad(45), 0, 0),
+			color = SIGN_GRAY,
+			collide = false,
+		})
+		local lines = { { text = string.upper(def.name), height = 0.5 }, { text = "", height = 0.26 } }
+		local guiRight = Util.signText(board, lines, Enum.NormalId.Right, 1000, 200)
+		local guiLeft = Util.signText(board, lines, Enum.NormalId.Left, 1000, 200)
+		guiLeft.Name = "SignTextOtherSide"
+		signs[def.name] = { board = board, tip = tip, guis = { guiRight, guiLeft } }
+		setSign(def, false)
+	end
+	model.Parent = square
+end
+
+----------------------------------------------------------------------
+-- public
+----------------------------------------------------------------------
+-- Looks at the follower count and opens, moves or closes districts as needed.
+-- fromSync = true when the follower list has just been loaded from Supabase. The very first time that happens,
+-- districts that are already earned open quietly (no "New district unlocked" message at every server start).
+function Districts.update(fromSync)
+	if not folder then
+		return
+	end
+	local count = currentCount()
+	local half = CityLayout.getHalfSize()
+	for _, def in ipairs(DEFS) do
+		local want = count >= thresholdOf(def)
+		local state = built[def.name]
+		if want and not state then
+			openDistrict(def, half, not firstRun)
+		elseif want and state and state.half ~= half then
+			moveDistrict(def, state, half)
+		elseif state and not want then
+			closeDistrict(def, state)
+		end
+		setSign(def, built[def.name] ~= nil)
+	end
+	if fromSync then
+		firstRun = false
+	end
+end
+
+function Districts.getBuilt()
+	return built
+end
+
+-- For the big board: the followers needed for each district, smallest first: { { name = "Beach district", at = 100 }, ... }
+function Districts.getMilestones()
+	local list = {}
+	for _, def in ipairs(DEFS) do
+		list[#list + 1] = { name = def.name .. " district", at = thresholdOf(def) }
+	end
+	table.sort(list, function(a, b)
+		return a.at < b.at
+	end)
+	return list
+end
+
+-- The follower count that the districts (and the big board) go by. It includes PretendFollowerCount.
+function Districts.getCount()
+	return currentCount()
+end
+
+function Districts.init()
+	folder = Instance.new("Folder")
+	folder.Name = "Districts"
+	folder.Parent = CityLayout.getRoot()
+	buildSignpost()
+	local pretend = math.floor(Util.number(Config.PretendFollowerCount, 0, 0, 10000000))
+	if pretend > 0 then
+		Util.warn(string.format("PretendFollowerCount is %d: the districts open as if you had that many followers. Set it back to 0 for the real city.", pretend))
+	end
+	FollowerSync.onSynced(function()
+		Districts.update(true)
+	end)
+	Districts.update()
+end
+
+return Districts
+]]></ProtectedString>
+			</Properties>
+		</Item>
+		<Item class="ModuleScript" referent="RBX92D0FC67E2695F858C756491AD7AD38A">
+			<Properties>
+				<string name="Name">DayNight</string>
+				<ProtectedString name="Source"><![CDATA[--[[
+FOLLOWER CITY  -  DayNight
+TYPE: ModuleScript      NAME: DayNight      PARENT: Main (the Script inside ServerScriptService)
+
+Moves the sun and the moon.
+  The game clock runs from 06:00 (sunrise) to 18:00 (sunset) = the day, and from 18:00 to 06:00 = the night.
+  The day lasts Config.DayMinutes real minutes and the night lasts Config.NightMinutes real minutes.
+  The windows and street lamps (HouseBuilder) light up by themselves when the clock says it is night.
+  Config.DayCycle = false freezes the time at Config.StartHour.
+  Config.BrighterNights = true adds a soft blue glow at night so that players can still see the city.
+
+You never need to edit this one.
+]]
+
+local Lighting = game:GetService("Lighting")
+
+local Config = require(script.Parent.Config)
+local Util = require(script.Parent.Util)
+
+local DayNight = {}
+
+local DAWN = 6 -- the sun comes up
+local STEP = 0.25 -- seconds between two moves of the clock
+
+-- The blue night glow (it is never darker than the daytime colors of your own Lighting settings).
+local NIGHT_AMBIENT = Color3.fromRGB(64, 72, 104)
+local NIGHT_OUTDOOR = Color3.fromRGB(88, 100, 140)
+
+local started = false
+
+----------------------------------------------------------------------
+-- the settings, kept inside sensible limits (a typo in Config can never break the cycle)
+----------------------------------------------------------------------
+function DayNight.settings()
+	return {
+		cycle = (Config.DayCycle ~= false),
+		dayMinutes = Util.number(Config.DayMinutes, 12, 1, 120),
+		nightMinutes = Util.number(Config.NightMinutes, 6, 1, 120),
+		startHour = Util.number(Config.StartHour, 14, 0, 24) % 24,
+		brighterNights = (Config.BrighterNights ~= false),
+	}
+end
+
+----------------------------------------------------------------------
+-- the clock maths (plain functions, so they are easy to test)
+----------------------------------------------------------------------
+-- What does the game clock show this many real minutes after sunrise (06:00)? Always 0 or more, and less than 24.
+function DayNight.hourAtMinutes(minutes, dayMinutes, nightMinutes)
+	local t = minutes % (dayMinutes + nightMinutes)
+	local sinceDawn
+	if t < dayMinutes then
+		sinceDawn = 12 * t / dayMinutes
+	else
+		sinceDawn = 12 + 12 * (t - dayMinutes) / nightMinutes
+	end
+	return (DAWN + sinceDawn) % 24
+end
+
+-- The other way round: how many real minutes after sunrise is it when the game clock shows this hour?
+function DayNight.minutesAtHour(hour, dayMinutes, nightMinutes)
+	local sinceDawn = (hour - DAWN) % 24
+	if sinceDawn < 12 then
+		return dayMinutes * sinceDawn / 12
+	end
+	return dayMinutes + nightMinutes * (sinceDawn - 12) / 12
+end
+
+-- 0 in full daylight, 1 in the middle of the night. It fades in from 17:30 to 19:00 and out from 05:00 to 06:30.
+function DayNight.nightness(hour)
+	local h = hour % 24
+	if h >= 19 or h < 5 then
+		return 1
+	end
+	if h >= 17.5 then
+		return (h - 17.5) / 1.5
+	end
+	if h >= 5 and h < 6.5 then
+		return (6.5 - h) / 1.5
+	end
+	return 0
+end
+
+-- 14.5 -> "14:30"
+function DayNight.clockText(hour)
+	local total = math.floor((hour % 24) * 60 + 0.001) % 1440 -- whole minutes since midnight (the 0.001 undoes tiny rounding errors)
+	return string.format("%02d:%02d", math.floor(total / 60), total % 60)
+end
+
+local function brighten(dayColor, floorColor)
+	return Color3.new(math.max(dayColor.R, floorColor.R), math.max(dayColor.G, floorColor.G), math.max(dayColor.B, floorColor.B))
+end
+
+----------------------------------------------------------------------
+-- running it
+----------------------------------------------------------------------
+function DayNight.start()
+	if started then
+		return
+	end
+	started = true
+	local s = DayNight.settings()
+
+	local dayAmbient = Lighting.Ambient
+	local dayOutdoor = Lighting.OutdoorAmbient
+	local nightAmbient = brighten(dayAmbient, NIGHT_AMBIENT)
+	local nightOutdoor = brighten(dayOutdoor, NIGHT_OUTDOOR)
+
+	local function show(hour)
+		Lighting.ClockTime = hour
+		if s.brighterNights then
+			local weight = DayNight.nightness(hour)
+			Lighting.Ambient = dayAmbient:Lerp(nightAmbient, weight)
+			Lighting.OutdoorAmbient = dayOutdoor:Lerp(nightOutdoor, weight)
+		end
+	end
+
+	show(s.startHour)
+	if not s.cycle then
+		Util.log(string.format("Day and night: the time stays at %s (DayCycle is false).", DayNight.clockText(s.startHour)))
+		return
+	end
+
+	local startMinutes = DayNight.minutesAtHour(s.startHour, s.dayMinutes, s.nightMinutes)
+	local begin = Util.now()
+	task.spawn(function()
+		local complained = false
+		while true do
+			task.wait(STEP)
+			local ok, err = pcall(function()
+				local minutes = startMinutes + (Util.now() - begin) / 60
+				show(DayNight.hourAtMinutes(minutes, s.dayMinutes, s.nightMinutes))
+			end)
+			if not ok and not complained then
+				complained = true
+				Util.warn("The day and night clock had a problem: " .. tostring(err))
+			end
+		end
+	end)
+	Util.log(string.format(
+		"Day and night: one whole day takes %s real minutes (%s day, %s night). The game starts at %s.",
+		tostring(s.dayMinutes + s.nightMinutes), tostring(s.dayMinutes), tostring(s.nightMinutes), DayNight.clockText(s.startHour)
+	))
+end
+
+return DayNight
+]]></ProtectedString>
+			</Properties>
+		</Item>
+		<Item class="ModuleScript" referent="RBXA62E41F7BD7B55DDAFF25926558E6383">
+			<Properties>
+				<string name="Name">FollowerBoard</string>
+				<ProtectedString name="Source"><![CDATA[--[[
+FOLLOWER CITY  -  FollowerBoard
+TYPE: ModuleScript      NAME: FollowerBoard      PARENT: Main (the Script inside ServerScriptService)
+
+The big board high above the town square.
+  - It shows how many followers have a house, and how far away the next district is.
+  - It changes by itself whenever the number of followers changes (the number counts up).
+  - When a new follower gets a house, everybody sees a short "Welcome, @name!" message.
+Only Instagram names and numbers are ever shown. Nothing else.
+Switch the board off with Config.ShowBoard = false, the messages with Config.WelcomeMessages = false.
+
+You never need to edit this one.
+]]
+
+local Config = require(script.Parent.Config)
+local Util = require(script.Parent.Util)
+local CityLayout = require(script.Parent.CityLayout)
+local FollowerSync = require(script.Parent.FollowerSync)
+local HouseInteraction = require(script.Parent.HouseInteraction)
+local Districts = require(script.Parent.Districts)
+
+local FollowerBoard = {}
+
+-- size and place of the board (the town square is 44 x 44 studs, its middle is at 0, 0)
+local WIDTH = 26
+local HEIGHT = 11
+local BOTTOM = 13 -- how high above the ground the lowest edge is (so it never blocks the welcome sign)
+local POST_X = 11
+local CANVAS_W = 520
+local CANVAS_H = 220
+
+local PANEL = Color3.fromRGB(14, 26, 36)
+local FRAME = Color3.fromRGB(38, 50, 62)
+local METAL = Color3.fromRGB(60, 66, 74)
+local GOLD = Color3.fromRGB(255, 214, 90)
+local GREEN = Color3.fromRGB(46, 204, 150)
+local TRACK = Color3.fromRGB(42, 58, 72)
+local SOFT = Color3.fromRGB(190, 205, 215)
+
+local faces = {} -- one entry per side of the board: { number = TextLabel, caption = TextLabel, fill = Frame }
+local shown = nil -- the number that is on the board right now
+local animation = 0 -- grows every time a new count-up starts, so an old count-up knows to stop
+local seen = {} -- [followerId] = true: followers the board has already heard about
+local newcomers = {} -- names of followers who arrived since the last check
+local firstSyncDone = false
+
+----------------------------------------------------------------------
+-- what the board says (plain functions, so they are easy to test)
+----------------------------------------------------------------------
+-- Returns the small text under the number, and how full the progress bar is (0 to 1).
+function FollowerBoard.captionFor(count, milestones)
+	local previous = 0
+	for _, milestone in ipairs(milestones) do
+		if count < milestone.at then
+			local fraction = (count - previous) / math.max(1, milestone.at - previous)
+			local text = string.format(
+				"%s opens at %s followers - %s to go",
+				milestone.name, Util.formatNumber(milestone.at), Util.formatNumber(milestone.at - count)
+			)
+			return text, math.clamp(fraction, 0, 1)
+		end
+		previous = milestone.at
+	end
+	return "Every district is open!", 1
+end
+
+-- The welcome message for the followers who arrived since the last check, or nil when there are none.
+-- It names up to three followers. When the names are so long that the message would not fit in the pop-up box
+-- (two lines), it names fewer followers and says "and N more" instead.
+local MAX_MESSAGE = 100 -- characters
+local MAX_NAME = 30 -- an Instagram name is never longer than this
+
+function FollowerBoard.welcomeText(names, count)
+	local total = #names
+	if total == 0 then
+		return nil
+	end
+	local prefix = tostring(Config.SignPrefix or "")
+	local countText = Util.formatNumber(count)
+	for named = math.min(total, 3), 1, -1 do
+		local shownNames = {}
+		for i = 1, named do
+			local name = tostring(names[i])
+			if #name > MAX_NAME then
+				name = string.sub(name, 1, MAX_NAME - 3) .. "..."
+			end
+			shownNames[i] = prefix .. name
+		end
+		local who = table.concat(shownNames, ", ")
+		if total > named then
+			who = who .. string.format(" and %d more", total - named)
+		elseif named > 1 then
+			who = string.gsub(who, ", ([^,]*)$", " and %1")
+		end
+		local text = string.format("Welcome, %s! The city now has %s followers.", who, countText)
+		if #text <= MAX_MESSAGE then
+			return text
+		end
+	end
+	return string.format("Welcome, %d new followers! The city now has %s followers.", total, countText)
+end
+
+----------------------------------------------------------------------
+-- building the board
+----------------------------------------------------------------------
+local function label(parent, name, position, size, font, color)
+	local l = Instance.new("TextLabel")
+	l.Name = name
+	l.BackgroundTransparency = 1
+	l.Position = position
+	l.Size = size
+	l.Font = font
+	l.TextColor3 = color
+	l.TextScaled = true
+	l.Text = ""
+	l.Parent = parent
+	return l
+end
+
+local function buildFace(panel, face)
+	local gui = Instance.new("SurfaceGui")
+	gui.Name = "BoardText" .. face.Name
+	gui.Face = face
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
+	gui.CanvasSize = Vector2.new(CANVAS_W, CANVAS_H)
+	gui.LightInfluence = 0 -- the board keeps glowing at night
+	gui.AlwaysOnTop = false
+	pcall(function()
+		gui.MaxDistance = 900 -- readable from far away
+	end)
+
+	label(gui, "Title", UDim2.fromScale(0.06, 0.06), UDim2.fromScale(0.88, 0.15), Enum.Font.GothamBold, GREEN).Text =
+		string.upper(tostring(Config.BoardTitle or "FOLLOWERS"))
+	local number = label(gui, "Number", UDim2.fromScale(0.06, 0.22), UDim2.fromScale(0.88, 0.46), Enum.Font.GothamBlack, GOLD)
+	local caption = label(gui, "Caption", UDim2.fromScale(0.04, 0.83), UDim2.fromScale(0.92, 0.11), Enum.Font.GothamMedium, SOFT)
+
+	local track = Instance.new("Frame")
+	track.Name = "BarTrack"
+	track.BackgroundColor3 = TRACK
+	track.BorderSizePixel = 0
+	track.Position = UDim2.fromScale(0.1, 0.72)
+	track.Size = UDim2.fromScale(0.8, 0.06)
+	track.Parent = gui
+	local trackCorner = Instance.new("UICorner")
+	trackCorner.CornerRadius = UDim.new(0.5, 0)
+	trackCorner.Parent = track
+
+	local fill = Instance.new("Frame")
+	fill.Name = "BarFill"
+	fill.BackgroundColor3 = GREEN
+	fill.BorderSizePixel = 0
+	fill.Size = UDim2.fromScale(0, 1)
+	fill.Parent = track
+	local fillCorner = Instance.new("UICorner")
+	fillCorner.CornerRadius = UDim.new(0.5, 0)
+	fillCorner.Parent = fill
+
+	gui.Parent = panel
+	faces[#faces + 1] = { number = number, caption = caption, fill = fill }
+end
+
+local function buildBoard()
+	local root = CityLayout.getRoot()
+	if not root then
+		Util.warn("The big board could not be built because the city is not ready.")
+		return
+	end
+	local model = Instance.new("Model")
+	model.Name = "FollowerBoard"
+	pcall(function()
+		model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic -- all pieces appear together
+	end)
+
+	local top = BOTTOM + HEIGHT
+	local floor = CityLayout.SidewalkTop
+	for _, x in ipairs({ -POST_X, POST_X }) do
+		Util.part(model, {
+			name = "BoardPost",
+			size = Vector3.new(1.4, top - floor, 1.4),
+			cframe = CFrame.new(x, floor + (top - floor) / 2, 0),
+			color = METAL,
+			material = Enum.Material.Metal,
+			collide = true,
+		})
+		Util.part(model, {
+			name = "BoardFoot",
+			size = Vector3.new(3.4, 0.6, 3.4),
+			cframe = CFrame.new(x, floor + 0.3, 0),
+			color = METAL,
+			material = Enum.Material.Metal,
+			collide = true,
+			shadow = false,
+		})
+	end
+
+	local middle = BOTTOM + HEIGHT / 2
+	Util.part(model, {
+		name = "BoardFrame",
+		size = Vector3.new(WIDTH + 1.6, HEIGHT + 1.6, 1),
+		cframe = CFrame.new(0, middle, 0),
+		color = FRAME,
+		material = Enum.Material.Metal,
+	})
+	for _, y in ipairs({ BOTTOM - 1.1, top + 1.1 }) do
+		Util.part(model, {
+			name = "BoardGlow",
+			size = Vector3.new(WIDTH + 1.6, 0.4, 1.5),
+			cframe = CFrame.new(0, y, 0),
+			color = GREEN,
+			material = Enum.Material.Neon,
+			shadow = false,
+			query = false,
+		})
+	end
+
+	-- The screen itself is a thin slab in front of the frame; it shows the same on both sides.
+	local panel = Util.part(model, {
+		name = "BoardScreen",
+		size = Vector3.new(WIDTH, HEIGHT, 1.4),
+		cframe = CFrame.lookAt(Vector3.new(0, middle, 0), Vector3.new(0, middle, 1)),
+		color = PANEL,
+		material = Enum.Material.SmoothPlastic,
+	})
+	buildFace(panel, Enum.NormalId.Front)
+	buildFace(panel, Enum.NormalId.Back)
+
+	model.Parent = root
+end
+
+----------------------------------------------------------------------
+-- keeping the numbers up to date
+----------------------------------------------------------------------
+local function showNumber(count)
+	shown = count
+	local text = Util.formatNumber(count)
+	for _, face in ipairs(faces) do
+		face.number.Text = text
+	end
+end
+
+local function showProgress(count)
+	local text, fraction = FollowerBoard.captionFor(count, Districts.getMilestones())
+	for _, face in ipairs(faces) do
+		face.caption.Text = text
+		face.fill.Size = UDim2.fromScale(fraction, 1)
+	end
+end
+
+-- The number counts up when a few followers arrive (a big jump simply appears at once).
+local function animateTo(count)
+	animation = animation + 1
+	local mine = animation
+	local from = shown
+	if from == nil or count <= from or count - from > 60 then
+		showNumber(count)
+		return
+	end
+	task.spawn(function()
+		local steps = math.min(count - from, 12)
+		for i = 1, steps do
+			if mine ~= animation then
+				return
+			end
+			showNumber(from + math.ceil((count - from) * i / steps))
+			if i < steps then
+				task.wait(0.12)
+			end
+		end
+	end)
+end
+
+local function refresh()
+	local count = Districts.getCount()
+	if #faces > 0 then
+		showProgress(count)
+		animateTo(count)
+	end
+	return count
+end
+
+function FollowerBoard.init()
+	if Config.ShowBoard ~= false then
+		buildBoard()
+		refresh()
+	end
+
+	-- Who is new? (A house that is only rebuilt because its style changed is not new.)
+	FollowerSync.onHouseAdded(function(id, entry)
+		if seen[id] then
+			return
+		end
+		seen[id] = true
+		if firstSyncDone then
+			newcomers[#newcomers + 1] = entry.data.display_name
+		end
+	end)
+
+	FollowerSync.onSynced(function()
+		local count = refresh()
+		local names = newcomers
+		newcomers = {}
+		if firstSyncDone and Config.WelcomeMessages ~= false then
+			local text = FollowerBoard.welcomeText(names, count)
+			if text then
+				HouseInteraction.toastAll(text)
+			end
+		end
+		firstSyncDone = true
+	end)
+end
+
+return FollowerBoard
+]]></ProtectedString>
+			</Properties>
+		</Item>
+		<Item class="ModuleScript" referent="RBXABFDA594328A5203976F50CBE51E2CE0">
+			<Properties>
+				<string name="Name">ClientSettings</string>
+				<ProtectedString name="Source"><![CDATA[--[[
+FOLLOWER CITY  -  ClientSettings
+TYPE: ModuleScript      NAME: ClientSettings      PARENT: Main (the Script inside ServerScriptService)
+
+Hands the few settings that the players' own screens need over to those screens:
+  - the music (Config.MusicId, Config.NightMusicId, Config.MusicVolume),
+  - whether to show the small stats box (Config.ShowStats, or automatically while Config.FakeFollowers is on),
+  - how many houses the city has right now (the stats box shows it).
+They are stored in the folder  ReplicatedStorage > FollowerCitySettings.
+Only music numbers, a volume and counts are put there. Nothing private, never a key.
+
+You never need to edit this one.
+]]
+
+local Config = require(script.Parent.Config)
+local Util = require(script.Parent.Util)
+local FollowerSync = require(script.Parent.FollowerSync)
+local StressTest = require(script.Parent.StressTest)
+
+local ClientSettings = {}
+
+-- Turns what you typed into the plain number of a sound.
+--   "1234567890"  /  1234567890  /  "rbxassetid://1234567890"  /  a Creator Store link  ->  "1234567890"
+-- Returns the digits, or nil. When you typed something that is not usable, a second value says why.
+function ClientSettings.parseSoundId(value)
+	if value == nil then
+		return nil
+	end
+	local text
+	if type(value) == "number" then
+		if value ~= value or value < 0 or value == math.huge then
+			return nil, "that is not a sound number"
+		end
+		text = string.format("%.0f", value)
+	elseif type(value) == "string" then
+		text = string.gsub(string.gsub(value, "^%s+", ""), "%s+$", "")
+	else
+		return nil, "it must be a number in quotes, like \"1234567890\""
+	end
+	if text == "" then
+		return nil
+	end
+	local digits = string.match(text, "%d%d%d%d%d+")
+	if not digits or #digits > 19 then
+		return nil, "\"" .. string.sub(text, 1, 40) .. "\" does not contain a sound number (a long number like 1234567890)"
+	end
+	return digits
+end
+
+function ClientSettings.init()
+	local folder = Util.publicSettings()
+
+	local day, dayProblem = ClientSettings.parseSoundId(Config.MusicId)
+	local night, nightProblem = ClientSettings.parseSoundId(Config.NightMusicId)
+	if dayProblem then
+		Util.warn("Config.MusicId is ignored: " .. dayProblem .. ".")
+	end
+	if nightProblem then
+		Util.warn("Config.NightMusicId is ignored: " .. nightProblem .. ".")
+	end
+	local volume = Util.number(Config.MusicVolume, 0.3, 0, 1)
+
+	-- "Ready" goes last: the screen script waits for it, so it never reads half of the settings.
+	folder:SetAttribute("MusicDay", day or "")
+	folder:SetAttribute("MusicNight", night or "")
+	folder:SetAttribute("MusicVolume", volume)
+	folder:SetAttribute("FakeHouses", StressTest.count())
+	folder:SetAttribute("ShowStats", Config.ShowStats == true or StressTest.count() > 0)
+	folder:SetAttribute("Houses", FollowerSync.getCount())
+	folder:SetAttribute("Ready", true)
+
+	FollowerSync.onSynced(function(houseCount)
+		folder:SetAttribute("Houses", houseCount)
+	end)
+
+	if day or night then
+		Util.log(string.format(
+			"Music: day %s, night %s, volume %s. Players can switch it off with the MUSIC button.",
+			day or "(none)", night or "(same as day)", tostring(volume)
+		))
+	end
+end
+
+return ClientSettings
+]]></ProtectedString>
+			</Properties>
+		</Item>
+		<Item class="ModuleScript" referent="RBXFFC959BC59185E03A1DA961F224B809F">
+			<Properties>
+				<string name="Name">StressTest</string>
+				<ProtectedString name="Source"><![CDATA[--[[
+FOLLOWER CITY  -  StressTest
+TYPE: ModuleScript      NAME: StressTest      PARENT: Main (the Script inside ServerScriptService)
+
+TESTING ONLY. Set  Config.FakeFollowers = 600  and the game adds 600 pretend followers
+(houses called testhouse_1, testhouse_2 ...) behind your real ones, so you can see how the
+city runs when it is big, for example on your phone.
+  - Nothing is written to Supabase. The pretend houses exist only inside the running game.
+  - A real follower who arrives later simply takes the place of one pretend house.
+  - Set Config.FakeFollowers back to 0 before real players visit!
+
+You never need to edit this one.
+]]
+
+local Workspace = game:GetService("Workspace")
+
+local Config = require(script.Parent.Config)
+local Util = require(script.Parent.Util)
+local CityLayout = require(script.Parent.CityLayout)
+
+local StressTest = {}
+
+local MAX_FAKE = 3000 -- more than this is not needed (and would make the city huge)
+local FAKE_ID_BASE = 900000000 -- the pretend followers get ids above this number
+local basePlot = nil -- the pretend houses start after the highest real plot (decided once)
+local reported = false
+local clampWarned = false
+
+-- How many pretend followers are wanted (0 = the test is off).
+function StressTest.count()
+	local wanted = math.floor(Util.number(Config.FakeFollowers, 0, 0, 1000000))
+	if wanted > MAX_FAKE then
+		if not clampWarned then
+			clampWarned = true
+			Util.warn(string.format("Config.FakeFollowers is %d, but the most the test allows is %d. Using %d.", wanted, MAX_FAKE, MAX_FAKE))
+		end
+		return MAX_FAKE
+	end
+	return wanted
+end
+
+function StressTest.isFake(followerId)
+	return type(followerId) == "number" and followerId > FAKE_ID_BASE
+end
+
+-- Adds the pretend followers behind the real ones. Returns a new list (the real list is not changed).
+-- The real ones come first, so when a real follower and a pretend one want the same plot, the real one wins.
+function StressTest.addRows(rows)
+	local count = StressTest.count()
+	if count == 0 then
+		return rows
+	end
+	if basePlot == nil then
+		basePlot = 0
+		for _, row in ipairs(rows) do
+			local plot = type(row) == "table" and tonumber(row.plot_number) or 0
+			if plot == plot and plot < 1e9 and plot > basePlot then
+				basePlot = math.floor(plot)
+			end
+		end
+	end
+	local combined = {}
+	local taken = {}
+	for i, row in ipairs(rows) do
+		combined[i] = row
+		if type(row) == "table" and type(row.plot_number) == "number" then
+			taken[math.floor(row.plot_number)] = true
+		end
+	end
+	for i = 1, count do
+		local plot = basePlot + i
+		if not taken[plot] then
+			combined[#combined + 1] = {
+				id = FAKE_ID_BASE + i,
+				display_name = "testhouse_" .. i,
+				roblox_username = nil,
+				roblox_user_id = nil,
+				house_style = (i - 1) % 6 + 1,
+				plot_number = plot,
+				created_at = "2026-01-01T00:00:00+00:00",
+			}
+		end
+	end
+	return combined
+end
+
+-- A loud reminder when the test is on (it prints every time the game starts).
+function StressTest.init()
+	local count = StressTest.count()
+	if count == 0 then
+		return
+	end
+	Util.warn(string.format(
+		"TEST MODE: Config.FakeFollowers is %d, so %d pretend houses are added to your city. Set it back to 0 before real players visit!",
+		count, count
+	))
+end
+
+-- One summary line about how big the city is. FollowerSync calls it after each check while the test is on.
+function StressTest.report(houseCount)
+	if StressTest.count() == 0 then
+		return
+	end
+	local root = CityLayout.getRoot()
+	local houses = CityLayout.getHousesFolder()
+	if not root or not houses then
+		return
+	end
+	local parts = 0
+	for _, item in ipairs(houses:GetDescendants()) do
+		if item:IsA("BasePart") then
+			parts = parts + 1
+		end
+	end
+	-- (The characters are made a little later, a few at a time. The "Characters ready" line says when they all stand in the city.)
+	local perHouse = houseCount > 0 and math.floor(parts / houseCount + 0.5) or 0
+	local size = math.floor(CityLayout.getHalfSize() * 2)
+	Util.log(string.format(
+		"Stress test: %s houses (%s parts, about %d per house), city about %s x %s studs.",
+		Util.formatNumber(houseCount), Util.formatNumber(parts), perHouse, Util.formatNumber(size), Util.formatNumber(size)
+	))
+	if not reported then
+		reported = true
+		Util.log("Stress test: now check the frame rate. In Studio use View > Stats, or set Config.ShowStats = true. Then try the same on your phone.")
+		local streaming = true -- (if Roblox ever refuses to tell us, we say nothing)
+		pcall(function()
+			streaming = Workspace.StreamingEnabled
+		end)
+		if not streaming then
+			Util.warn("StreamingEnabled is OFF in Workspace. Switch it on (see the guide), otherwise every player loads the whole city and phones will struggle.")
+		end
+	end
+end
+
+return StressTest
+]]></ProtectedString>
+			</Properties>
+		</Item>
+		<Item class="ScreenGui" referent="RBXEDFF4F945E9656E9AC0267CEAE4CDDF1">
+			<Properties>
+				<bool name="Enabled">true</bool>
+				<bool name="ResetOnSpawn">false</bool>
+				<token name="ZIndexBehavior">1</token>
+				<string name="Name">FollowerCityGui</string>
+			</Properties>
+			<Item class="LocalScript" referent="RBX344F0C1592F85CE0B4168111823456F2">
+				<Properties>
+					<bool name="Disabled">false</bool>
+					<string name="Name">CityClient</string>
+					<ProtectedString name="Source"><![CDATA[--[[
+FOLLOWER CITY  -  CityClient
+TYPE: LocalScript      NAME: CityClient      PARENT: FollowerCityGui (the ScreenGui inside Main)
+
+This one runs on each player's OWN screen. It handles:
+  - the info card that opens when you click or tap a house or a character
+  - short messages at the top of the screen ("New district unlocked", "Welcome home")
+  - the glowing outline around your own house (if you are a follower)
+  - the idle animation of the characters near you (far-away characters just stand still)
+  - the music (if you gave it a sound number in Config) with a MUSIC button to switch it off
+  - a small stats box (frame rate, houses loaded) while you are testing speed
+
+You never need to edit this one.
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local CollectionService = game:GetService("CollectionService")
+local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
+local Lighting = game:GetService("Lighting")
+local SoundService = game:GetService("SoundService")
+local ContentProvider = game:GetService("ContentProvider")
+local UserInputService = game:GetService("UserInputService")
+
+local gui = script.Parent -- the ScreenGui this script sits in (the server gave each player their own copy)
+
+local IDLE_ANIMATION = "rbxassetid://507766388" -- Roblox's own standing-around animation for R15 characters
+local CARD_SECONDS = 15 -- the card closes by itself after this long
+local TOAST_SECONDS = 5
+
+local WHITE = Color3.fromRGB(255, 255, 255)
+local GREEN = Color3.fromRGB(46, 204, 150)
+local GOLD = Color3.fromRGB(255, 214, 90)
+local GRAY = Color3.fromRGB(160, 174, 186)
+local PANEL = Color3.fromRGB(17, 28, 38)
+
+local function say(text)
+	warn("[Follower City] " .. text)
+end
+
+-- Runs one part of this script on its own, so a problem in one part cannot stop the others.
+local function runPart(label, fn)
+	task.spawn(function()
+		local ok, err = pcall(fn)
+		if not ok then
+			say(label .. " stopped working: " .. tostring(err))
+		end
+	end)
+end
+
+local function round(instance, radius)
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, radius)
+	corner.Parent = instance
+end
+
+local function label(parent, name, text, size, font, color, position, boxSize, alignment)
+	local item = Instance.new("TextLabel")
+	item.Name = name
+	item.BackgroundTransparency = 1
+	item.Text = text
+	item.TextSize = size
+	item.Font = font
+	item.TextColor3 = color
+	item.TextXAlignment = alignment or Enum.TextXAlignment.Left
+	item.TextYAlignment = Enum.TextYAlignment.Center
+	item.Position = position
+	item.Size = boxSize
+	item.Parent = parent
+	return item
+end
+
+----------------------------------------------------------------------
+-- short messages at the top of the screen
+----------------------------------------------------------------------
+local toastQueue = {}
+local toastRunning = false
+local toastFrame, toastText
+
+local function buildToast()
+	toastFrame = Instance.new("Frame")
+	toastFrame.Name = "Toast"
+	toastFrame.AnchorPoint = Vector2.new(0.5, 0)
+	toastFrame.Position = UDim2.new(0.5, 0, 0, -90)
+	toastFrame.Size = UDim2.new(0.9, 0, 0, 52)
+	toastFrame.BackgroundColor3 = PANEL
+	toastFrame.BackgroundTransparency = 0.08
+	toastFrame.BorderSizePixel = 0
+	toastFrame.Visible = false
+	toastFrame.Parent = gui
+	round(toastFrame, 12)
+	local limit = Instance.new("UISizeConstraint")
+	limit.MaxSize = Vector2.new(480, 64)
+	limit.Parent = toastFrame
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = GOLD
+	stroke.Thickness = 2
+	stroke.Parent = toastFrame
+	toastText = label(toastFrame, "Text", "", 17, Enum.Font.GothamMedium, WHITE, UDim2.new(0, 14, 0, 0), UDim2.new(1, -28, 1, 0), Enum.TextXAlignment.Center)
+	toastText.TextWrapped = true
+end
+
+local function runToasts()
+	if toastRunning then
+		return
+	end
+	toastRunning = true
+	task.spawn(function()
+		while #toastQueue > 0 do
+			toastText.Text = table.remove(toastQueue, 1)
+			toastFrame.Position = UDim2.new(0.5, 0, 0, -90)
+			toastFrame.Visible = true
+			TweenService:Create(toastFrame, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = UDim2.new(0.5, 0, 0, 12) }):Play()
+			task.wait(TOAST_SECONDS)
+			TweenService:Create(toastFrame, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Position = UDim2.new(0.5, 0, 0, -90) }):Play()
+			task.wait(0.35)
+			toastFrame.Visible = false
+		end
+		toastRunning = false
+	end)
+end
+
+local function showToast(text)
+	if type(text) ~= "string" or text == "" then
+		return
+	end
+	if #toastQueue >= 4 then
+		table.remove(toastQueue, 1) -- never let old messages pile up
+	end
+	table.insert(toastQueue, string.sub(text, 1, 140))
+	runToasts()
+end
+
+local welcomedFor = nil
+
+-- Which house is mine? The server writes it onto this ScreenGui (which only this player's computer receives).
+local welcomeWaiting = false
+
+local function checkWelcome()
+	if welcomeWaiting then
+		return
+	end
+	welcomeWaiting = true
+	task.delay(0.1, function() -- a moment later, so that all the details have arrived before we read them
+		welcomeWaiting = false
+		local name = gui:GetAttribute("HomeName")
+		if type(name) == "string" and name ~= "" and name ~= welcomedFor then
+			welcomedFor = name
+			local text = "Welcome home, " .. name .. "!"
+			if gui:GetAttribute("HomeHighlight") ~= false then
+				text = text .. " Your house has a glowing outline."
+			end
+			showToast(text)
+		end
+	end)
+end
+
+local function setupMessages()
+	buildToast()
+	gui:GetAttributeChangedSignal("HomeName"):Connect(checkWelcome)
+	checkWelcome()
+	local remotes = ReplicatedStorage:WaitForChild("FollowerCityRemotes", 30)
+	local toastEvent = remotes and remotes:WaitForChild("Toast", 10)
+	if not toastEvent then
+		say("The message channel was not found, so no pop-up messages will show.")
+		return
+	end
+	toastEvent.OnClientEvent:Connect(showToast)
+end
+
+----------------------------------------------------------------------
+-- the info card
+----------------------------------------------------------------------
+local CARD_SHOWN = UDim2.new(0.5, 0, 1, -24)
+local CARD_HIDDEN = UDim2.new(0.5, 0, 1, 200)
+local card, cardName, cardMine, cardJoined, cardPlot, cardStyle
+local cardToken = 0
+
+local function hideCard()
+	cardToken = cardToken + 1
+	local mine = cardToken
+	TweenService:Create(card, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Position = CARD_HIDDEN }):Play()
+	task.delay(0.25, function()
+		if cardToken == mine then
+			card.Visible = false
+		end
+	end)
+end
+
+local function showCard(payload)
+	if type(payload) ~= "table" then
+		return
+	end
+	cardToken = cardToken + 1
+	local mine = cardToken
+	cardName.Text = string.sub(tostring(payload.name or ""), 1, 40)
+	cardMine.Visible = (payload.mine == true)
+	cardJoined.Text = (type(payload.joined) == "string" and payload.joined ~= "") and payload.joined or "unknown"
+	cardPlot.Text = "#" .. tostring(payload.plot or "?")
+	cardStyle.Text = (type(payload.style) == "string" and payload.style ~= "") and payload.style or "-"
+	card.Visible = true
+	TweenService:Create(card, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = CARD_SHOWN }):Play()
+	task.delay(CARD_SECONDS, function()
+		if cardToken == mine then
+			hideCard()
+		end
+	end)
+end
+
+local function buildCard()
+	card = Instance.new("Frame")
+	card.Name = "InfoCard"
+	card.AnchorPoint = Vector2.new(0.5, 1)
+	card.Position = CARD_HIDDEN
+	card.Size = UDim2.fromOffset(320, 150)
+	card.BackgroundColor3 = PANEL
+	card.BackgroundTransparency = 0.05
+	card.BorderSizePixel = 0
+	card.Visible = false
+	card.Parent = gui
+	round(card, 14)
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = GREEN
+	stroke.Thickness = 2
+	stroke.Parent = card
+	local limit = Instance.new("UISizeConstraint")
+	limit.MinSize = Vector2.new(240, 130)
+	limit.MaxSize = Vector2.new(360, 170)
+	limit.Parent = card
+
+	cardName = label(card, "Name", "", 26, Enum.Font.GothamBold, WHITE, UDim2.new(0, 16, 0, 10), UDim2.new(1, -66, 0, 34))
+	cardName.TextTruncate = Enum.TextTruncate.AtEnd
+	cardMine = label(card, "Mine", "YOUR HOUSE", 13, Enum.Font.GothamBold, GOLD, UDim2.new(0, 16, 0, 44), UDim2.new(1, -32, 0, 18))
+	cardMine.Visible = false
+
+	label(card, "JoinedCaption", "Joined", 16, Enum.Font.GothamMedium, GRAY, UDim2.new(0, 16, 0, 66), UDim2.new(0, 70, 0, 24))
+	cardJoined = label(card, "Joined", "", 18, Enum.Font.GothamBold, WHITE, UDim2.new(0, 92, 0, 66), UDim2.new(1, -108, 0, 24))
+	label(card, "PlotCaption", "Plot", 16, Enum.Font.GothamMedium, GRAY, UDim2.new(0, 16, 0, 90), UDim2.new(0, 70, 0, 24))
+	cardPlot = label(card, "Plot", "", 18, Enum.Font.GothamBold, WHITE, UDim2.new(0, 92, 0, 90), UDim2.new(1, -108, 0, 24))
+	label(card, "StyleCaption", "House", 16, Enum.Font.GothamMedium, GRAY, UDim2.new(0, 16, 0, 114), UDim2.new(0, 70, 0, 24))
+	cardStyle = label(card, "Style", "", 18, Enum.Font.GothamBold, WHITE, UDim2.new(0, 92, 0, 114), UDim2.new(1, -108, 0, 24))
+
+	local close = Instance.new("TextButton")
+	close.Name = "Close"
+	close.AnchorPoint = Vector2.new(1, 0)
+	close.Position = UDim2.new(1, -10, 0, 10)
+	close.Size = UDim2.fromOffset(30, 30)
+	close.BackgroundColor3 = Color3.fromRGB(40, 56, 70)
+	close.BorderSizePixel = 0
+	close.Text = "X"
+	close.TextColor3 = WHITE
+	close.TextSize = 16
+	close.Font = Enum.Font.GothamBold
+	close.AutoButtonColor = true
+	close.Parent = card
+	round(close, 8)
+	close.Activated:Connect(hideCard)
+end
+
+local function setupCard()
+	buildCard()
+	local remotes = ReplicatedStorage:WaitForChild("FollowerCityRemotes", 30)
+	local showEvent = remotes and remotes:WaitForChild("ShowHouse", 10)
+	if not showEvent then
+		say("The info-card channel was not found, so clicking houses will not show a card.")
+		return
+	end
+	showEvent.OnClientEvent:Connect(showCard)
+end
+
+----------------------------------------------------------------------
+-- the glowing outline around your own house
+----------------------------------------------------------------------
+local function setupHighlight()
+	local glow = Instance.new("Highlight")
+	glow.Name = "MyHouseGlow"
+	glow.FillColor = GOLD
+	glow.FillTransparency = 0.85
+	glow.OutlineColor = GOLD
+	glow.OutlineTransparency = 0
+	glow.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+	glow.Enabled = false
+	glow.Parent = Workspace
+	TweenService:Create(glow, TweenInfo.new(0.9, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { OutlineTransparency = 0.55 }):Play()
+
+	local function findHome()
+		local plot = gui:GetAttribute("HomePlot")
+		if type(plot) ~= "number" then
+			return nil
+		end
+		for _, house in ipairs(CollectionService:GetTagged("FollowerHouse")) do
+			if house:GetAttribute("PlotNumber") == plot and house:IsDescendantOf(Workspace) then
+				return house
+			end
+		end
+		return nil
+	end
+
+	local function refresh()
+		local house = nil
+		if gui:GetAttribute("HomeHighlight") ~= false then
+			house = findHome()
+		end
+		glow.Adornee = house
+		glow.Enabled = (house ~= nil)
+	end
+
+	gui:GetAttributeChangedSignal("HomePlot"):Connect(refresh)
+	gui:GetAttributeChangedSignal("HomeHighlight"):Connect(refresh)
+	-- Houses can appear later (the city loads in pieces, or a house is rebuilt), so look again when they do.
+	local function later()
+		task.delay(0.1, refresh)
+	end
+	CollectionService:GetInstanceAddedSignal("FollowerHouse"):Connect(later)
+	CollectionService:GetInstanceRemovedSignal("FollowerHouse"):Connect(later)
+	refresh()
+end
+
+----------------------------------------------------------------------
+-- idle animation of the characters near you
+----------------------------------------------------------------------
+local function setupCharacters()
+	local idle = Instance.new("Animation")
+	idle.Name = "Idle"
+	idle.AnimationId = IDLE_ANIMATION
+	local npcs = {} -- [model] = { animator, track, playing }
+	local complained = false
+	-- A phone or tablet = a touch screen without a keyboard. It animates fewer characters, to stay smooth.
+	local okPhone, phoneAnswer = pcall(function()
+		return UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+	end)
+	local onPhone = okPhone and phoneAnswer == true
+
+	local function stop(info)
+		if info.track and info.playing then
+			pcall(function()
+				info.track:Stop(0.2)
+			end)
+		end
+		info.playing = false
+	end
+
+	local function start(model, info)
+		if not info.animator then
+			local humanoid = model:FindFirstChildOfClass("Humanoid")
+			if not humanoid then
+				return
+			end
+			info.animator = humanoid:FindFirstChildOfClass("Animator")
+			if not info.animator then
+				info.animator = Instance.new("Animator")
+				info.animator.Parent = humanoid
+			end
+		end
+		if not info.track then
+			local ok, track = pcall(function()
+				return info.animator:LoadAnimation(idle)
+			end)
+			if not ok or not track then
+				if not complained then
+					complained = true
+					say("A character's idle animation could not be loaded (" .. tostring(track) .. "). The characters will just stand still.")
+				end
+				return
+			end
+			track.Looped = true
+			track.Priority = Enum.AnimationPriority.Idle
+			info.track = track
+		end
+		local okPlay = pcall(function()
+			info.track:Play(0.3)
+			-- every character starts at a different moment, so they do not move in sync
+			local followerId = tonumber(model:GetAttribute("FollowerId")) or 0
+			info.track.TimePosition = (followerId * 0.37) % math.max(info.track.Length, 1)
+		end)
+		if okPlay then
+			info.playing = true
+		end
+	end
+
+	local function add(model)
+		if model:IsA("Model") and not npcs[model] then
+			npcs[model] = {}
+		end
+	end
+
+	local function remove(model)
+		local info = npcs[model]
+		if info then
+			stop(info)
+			pcall(function()
+				if info.track then
+					info.track:Destroy()
+				end
+			end)
+			npcs[model] = nil
+		end
+	end
+
+	for _, model in ipairs(CollectionService:GetTagged("FollowerCharacter")) do
+		add(model)
+	end
+	CollectionService:GetInstanceAddedSignal("FollowerCharacter"):Connect(add)
+	CollectionService:GetInstanceRemovedSignal("FollowerCharacter"):Connect(remove)
+
+	while true do
+		local camera = Workspace.CurrentCamera
+		if camera then
+			local here = camera.CFrame.Position
+			local folder = Workspace:FindFirstChild("FollowerCity")
+			folder = folder and folder:FindFirstChild("Characters")
+			local limit = tonumber(folder and folder:GetAttribute("AnimationDistance")) or 160
+			if onPhone then
+				limit = tonumber(folder and folder:GetAttribute("MobileAnimationDistance")) or limit * 0.6
+			end
+			for model, info in pairs(npcs) do
+				local root = model:FindFirstChild("HumanoidRootPart")
+				if not root or not model:IsDescendantOf(Workspace) then
+					stop(info)
+				else
+					local reach = info.playing and limit * 1.15 or limit -- a little slack so they do not flicker at the edge
+					local near = (root.Position - here).Magnitude <= reach
+					if near and not info.playing then
+						start(model, info)
+					elseif not near and info.playing then
+						stop(info)
+					end
+				end
+			end
+		end
+		task.wait(0.5)
+	end
+end
+
+----------------------------------------------------------------------
+-- settings from the server (music, stats box)
+----------------------------------------------------------------------
+local function waitForSettings()
+	local folder = ReplicatedStorage:WaitForChild("FollowerCitySettings", 30)
+	if not folder then
+		return nil
+	end
+	local waited = 0
+	while folder:GetAttribute("Ready") ~= true and waited < 30 do
+		task.wait(0.25)
+		waited = waited + 0.25
+	end
+	if folder:GetAttribute("Ready") ~= true then
+		return nil
+	end
+	return folder
+end
+
+----------------------------------------------------------------------
+-- music (only when Config.MusicId or Config.NightMusicId is filled in)
+----------------------------------------------------------------------
+local MUSIC_TICK = 0.5 -- seconds between two volume steps
+local MUSIC_FADE = 4 -- seconds a track needs to fade in or out
+local MUSIC_LOAD_WAIT = 10 -- seconds a sound may take to load before we say it cannot be loaded
+
+local function setupMusic(settings)
+	local dayId = tostring(settings:GetAttribute("MusicDay") or "")
+	local nightId = tostring(settings:GetAttribute("MusicNight") or "")
+	if dayId == "" and nightId == "" then
+		return -- no music: no sound and no button
+	end
+	local volume = math.clamp(tonumber(settings:GetAttribute("MusicVolume")) or 0.3, 0, 1)
+
+	-- when does each track play?  "always" = day and night, "day" or "night" = only then
+	local tracks = {}
+	local function addTrack(id, when)
+		local sound = Instance.new("Sound")
+		sound.Name = "CityMusic_" .. when
+		sound.SoundId = "rbxassetid://" .. id
+		sound.Looped = true
+		sound.Volume = 0
+		sound.Parent = SoundService
+		tracks[#tracks + 1] = { sound = sound, id = id, when = when, level = 0, started = false, broken = false }
+	end
+	if dayId ~= "" and (nightId == "" or nightId == dayId) then
+		addTrack(dayId, "always")
+	else
+		if dayId ~= "" then
+			addTrack(dayId, "day")
+		end
+		if nightId ~= "" then
+			addTrack(nightId, "night")
+		end
+	end
+
+	-- the MUSIC button (top right, under the Roblox menu buttons)
+	local muted = false
+	local button = Instance.new("TextButton")
+	button.Name = "MusicButton"
+	button.AnchorPoint = Vector2.new(1, 0)
+	button.Position = UDim2.new(1, -12, 0, 76)
+	button.Size = UDim2.fromOffset(116, 34)
+	button.BackgroundColor3 = PANEL
+	button.BackgroundTransparency = 0.15
+	button.BorderSizePixel = 0
+	button.Text = "MUSIC: ON"
+	button.TextColor3 = WHITE
+	button.TextSize = 15
+	button.Font = Enum.Font.GothamBold
+	button.AutoButtonColor = true
+	button.Parent = gui
+	round(button, 10)
+	local outline = Instance.new("UIStroke")
+	outline.Color = GREEN
+	outline.Thickness = 2
+	outline.Parent = button
+	button.Activated:Connect(function()
+		muted = not muted
+		button.Text = muted and "MUSIC: OFF" or "MUSIC: ON"
+		outline.Color = muted and GRAY or GREEN
+	end)
+
+	-- Check that each sound really loads. A sound that Roblox refuses (wrong number, or a sound your game may not use)
+	-- is reported once, in words you can act on. A good sound can need a moment after PreloadAsync before it says
+	-- "IsLoaded", so it gets a few seconds before we give up on it.
+	for _, track in ipairs(tracks) do
+		task.spawn(function()
+			local refused = false
+			pcall(function()
+				ContentProvider:PreloadAsync({ track.sound }, function(_, status)
+					local ok, failed = pcall(function()
+						return status == Enum.AssetFetchStatus.Failure
+					end)
+					if ok and failed then
+						refused = true
+					end
+				end)
+			end)
+			local waited = 0
+			while not track.sound.IsLoaded and not refused and waited < MUSIC_LOAD_WAIT do
+				task.wait(0.25)
+				waited = waited + 0.25
+			end
+			if not track.sound.IsLoaded then
+				track.broken = true
+				track.sound.Volume = 0
+				pcall(function()
+					track.sound:Pause()
+				end)
+				say(string.format("The music %s could not be loaded. Check that the number is right and that the sound is allowed in your game (see the guide, section about music).", track.id))
+				local anyLeft = false
+				for _, other in ipairs(tracks) do
+					if not other.broken then
+						anyLeft = true
+					end
+				end
+				if not anyLeft then
+					button.Visible = false
+				end
+			end
+		end)
+	end
+
+	while true do
+		local hour = Lighting.ClockTime % 24
+		local night = (hour < 6 or hour >= 18)
+		local step = volume * (MUSIC_TICK / MUSIC_FADE)
+		for _, track in ipairs(tracks) do
+			if not track.broken then
+				local wanted = 0
+				if not muted and (track.when == "always" or (track.when == "night") == night) then
+					wanted = volume
+				end
+				if muted then
+					track.level = 0 -- switching it off is immediate; fades are only for day and night
+				elseif track.level < wanted then
+					track.level = math.min(wanted, track.level + step)
+				elseif track.level > wanted then
+					track.level = math.max(wanted, track.level - step)
+				end
+				track.sound.Volume = track.level
+				if track.level > 0 and not track.sound.Playing then
+					if track.started then
+						track.sound:Resume()
+					else
+						track.started = true
+						track.sound:Play()
+					end
+				elseif track.level == 0 and track.sound.Playing then
+					track.sound:Pause()
+				end
+			end
+		end
+		task.wait(MUSIC_TICK)
+	end
+end
+
+----------------------------------------------------------------------
+-- the small stats box (only while Config.ShowStats or Config.FakeFollowers is on)
+----------------------------------------------------------------------
+local function setupStats(settings)
+	if settings:GetAttribute("ShowStats") ~= true then
+		return
+	end
+	local fakeHouses = tonumber(settings:GetAttribute("FakeHouses")) or 0
+
+	local box = Instance.new("Frame")
+	box.Name = "StatsBox"
+	box.AnchorPoint = Vector2.new(0, 1)
+	box.Position = UDim2.new(0, 8, 1, -8)
+	box.Size = UDim2.fromOffset(250, fakeHouses > 0 and 96 or 76)
+	box.BackgroundColor3 = PANEL
+	box.BackgroundTransparency = 0.25
+	box.BorderSizePixel = 0
+	box.Parent = gui
+	round(box, 8)
+
+	local y = 6
+	if fakeHouses > 0 then
+		label(box, "TestMode", "TEST MODE: " .. tostring(fakeHouses) .. " pretend houses", 14, Enum.Font.GothamBold, Color3.fromRGB(255, 150, 70), UDim2.new(0, 10, 0, y), UDim2.new(1, -20, 0, 18))
+		y = y + 20
+	end
+	local fpsLabel = label(box, "Fps", "FPS ...", 17, Enum.Font.GothamBold, WHITE, UDim2.new(0, 10, 0, y), UDim2.new(1, -20, 0, 22))
+	local housesLabel = label(box, "Houses", "Houses loaded ...", 14, Enum.Font.GothamMedium, GRAY, UDim2.new(0, 10, 0, y + 22), UDim2.new(1, -20, 0, 18))
+	local streamLabel = label(box, "Streaming", "Streaming ...", 14, Enum.Font.GothamMedium, GRAY, UDim2.new(0, 10, 0, y + 40), UDim2.new(1, -20, 0, 18))
+
+	local frames, elapsed = 0, 0
+	local recent = {} -- the last ten one-second frame rates
+	while true do
+		local dt = task.wait()
+		frames = frames + 1
+		elapsed = elapsed + dt
+		if elapsed >= 1 then
+			local fps = frames / elapsed
+			frames, elapsed = 0, 0
+			table.insert(recent, fps)
+			if #recent > 10 then
+				table.remove(recent, 1)
+			end
+			local lowest = fps
+			for _, value in ipairs(recent) do
+				lowest = math.min(lowest, value)
+			end
+			fpsLabel.Text = string.format("FPS %d   (lowest %d)", math.floor(fps + 0.5), math.floor(lowest + 0.5))
+			fpsLabel.TextColor3 = (fps >= 45 and GREEN) or (fps >= 30 and GOLD) or Color3.fromRGB(255, 110, 110)
+
+			local loaded = #CollectionService:GetTagged("FollowerHouse")
+			local total = tonumber(settings:GetAttribute("Houses")) or 0
+			housesLabel.Text = string.format("Houses loaded: %d of %d", loaded, total)
+
+			local okStream, streaming = pcall(function()
+				return Workspace.StreamingEnabled
+			end)
+			if okStream then
+				streamLabel.Text = streaming and "Streaming: ON (good)" or "Streaming: OFF (turn it on!)"
+				streamLabel.TextColor3 = streaming and GREEN or Color3.fromRGB(255, 110, 110)
+			else
+				streamLabel.Text = "Streaming: unknown"
+			end
+		end
+	end
+end
+
+runPart("The pop-up messages", setupMessages)
+runPart("The info card", setupCard)
+runPart("The house highlight", setupHighlight)
+runPart("The characters' idle animation", setupCharacters)
+runPart("The settings from the server", function()
+	local settings = waitForSettings()
+	if not settings then
+		say("The settings from the server did not arrive, so there will be no music or stats box.")
+		return
+	end
+	runPart("The music", function()
+		setupMusic(settings)
+	end)
+	runPart("The stats box", function()
+		setupStats(settings)
+	end)
+end)
+]]></ProtectedString>
+				</Properties>
+			</Item>
+		</Item>
+	</Item>
+</roblox>
