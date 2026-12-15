@@ -398,10 +398,20 @@ if should("changes") then
   check("update listener fired", events.updated >= 1)
 
   local oldStyle = row7.house_style
-  row7.house_style = (oldStyle % 6) + 1
+  row7.house_style = (oldStyle % 9) + 1
   Shim.advance(60)
   local rebuilt = houseByPlot(ws, 7)
   check("style change rebuilds the house", rebuilt ~= nil and rebuilt ~= after and rebuilt:GetAttribute("HouseStyle") == row7.house_style and signText(rebuilt) == "@renamed_x")
+
+  -- renaming into and out of the signature palace name rebuilds cleanly
+  row7.display_name = "teja_priyan_007"
+  Shim.advance(60)
+  local sigHouse = houseByPlot(ws, 7)
+  check("renaming to teja_priyan_007 rebuilds into the signature palace", sigHouse ~= nil and sigHouse ~= rebuilt and sigHouse:FindFirstChild("GrandDome") ~= nil and sigHouse:FindFirstChild("InfinityWater") ~= nil and signText(sigHouse) == "@teja_priyan_007")
+  row7.display_name = "renamed_x"
+  Shim.advance(60)
+  local restored = houseByPlot(ws, 7)
+  check("renaming away from teja_priyan_007 restores the regular house", restored ~= nil and restored ~= sigHouse and restored:FindFirstChild("GrandDome") == nil and signText(restored) == "@renamed_x")
 
   db.rows[3].hidden = false
   Shim.advance(60)
@@ -571,19 +581,24 @@ if should("junk") then
   addRow(db, "id_is_text", { id = "7" })
   addRow(db, "plot_zero", { plot = 0 })
   addRow(db, "plot_half", { plot = 1.5 })
-  addRow(db, "style_nine", { style = 9, roblox = "ab", rid = -5 })
+  addRow(db, "style_nine", { style = 9 })
+  addRow(db, "style_high", { style = 15, roblox = "ab", rid = -5 })
   addRow(db, "dup_a", { plot = 9 })
   addRow(db, "dup_b", { plot = 9 })
   addRow(db, "evil<script>")
   local main, ws = start(db)
   Shim.advance(2)
-  check("only good rows built (good_one, style_nine, one of the duplicates)", houseCount(ws) == 3, houseCount(ws))
-  local nine
-  for _, h in ipairs(houses(ws):GetChildren()) do if h:GetAttribute("DisplayName") == "style_nine" then nine = h end end
-  check("style 9 is clamped to 6", nine and nine:GetAttribute("HouseStyle") == 6)
-  local nineData
-  for _, e in pairs(Shim.require(main.FollowerSync).getHouses()) do if e.data.display_name == "style_nine" then nineData = e.data end end
-  check("bad roblox name/id are dropped", nineData and nineData.roblox_username == nil and nineData.roblox_user_id == nil)
+  check("only good rows built (good_one, style_nine, style_high, one of the duplicates)", houseCount(ws) == 4, houseCount(ws))
+  local nine, high
+  for _, h in ipairs(houses(ws):GetChildren()) do
+    if h:GetAttribute("DisplayName") == "style_nine" then nine = h end
+    if h:GetAttribute("DisplayName") == "style_high" then high = h end
+  end
+  check("style 9 is accepted without clamping", nine and nine:GetAttribute("HouseStyle") == 9)
+  check("style 15 is clamped to 9", high and high:GetAttribute("HouseStyle") == 9)
+  local highData
+  for _, e in pairs(Shim.require(main.FollowerSync).getHouses()) do if e.data.display_name == "style_high" then highData = e.data end end
+  check("bad roblox name/id are dropped", highData and highData.roblox_username == nil and highData.roblox_user_id == nil)
   check("skipped rows are mentioned", Shim.hasOutput("rows skipped because they looked wrong", "P"))
   noThreadErrors("junk")
 end
@@ -646,6 +661,30 @@ if should("night") then
   task.spawn(function() HB2.setNight(false) end)
   Shim.advance(2)
   check("rapid setNight toggle does not leave mixed day/night windows or lamps", allMaterial(taggedWindows(), "Glass") and allMaterial(taggedLamps(), "SmoothPlastic"))
+  -- luxury styles 7..9 and signature palace glow cleanly at night and return to glass/plastic by day
+  local luxDb = newDb()
+  addRow(luxDb, "lux_villa", { style = 7 })
+  addRow(luxDb, "lux_pent", { style = 8 })
+  addRow(luxDb, "lux_palace", { style = 9 })
+  addRow(luxDb, "teja_priyan_007", { style = 1 })
+  local mlux, wlux = start(luxDb, { ShowCharacters = false })
+  Shim.advance(2)
+  local lw, ll = taggedWindows(), taggedLamps()
+  local namedWin = 0
+  for _, h in ipairs(houses(wlux):GetChildren()) do
+    Shim.walk(h, function(p) if p._class == "Part" and p.Name == "Window" then namedWin = namedWin + 1 end end)
+  end
+  check("luxury styles & signature palace: every Window is tagged and Glass by day", #lw == namedWin and #lw >= 35 and allMaterial(lw, "Glass"), #lw .. "/" .. namedWin)
+  check("luxury styles & signature palace: all lamps are SmoothPlastic by day", #ll >= 16 and allMaterial(ll, "SmoothPlastic"), #ll)
+  game:GetService("Lighting").ClockTime = 22
+  Shim.advance(3)
+  check("luxury styles & signature palace: windows and lamps glow (Neon) at night", allMaterial(taggedWindows(), "Neon") and allMaterial(taggedLamps(), "Neon"))
+  addRow(luxDb, "night_palace", { style = 9 })
+  Shim.advance(60)
+  check("a luxury house built at night glows immediately", allMaterial(taggedWindows(), "Neon") and allMaterial(taggedLamps(), "Neon") and #taggedWindows() > #lw)
+  game:GetService("Lighting").ClockTime = 12
+  Shim.advance(3)
+  check("luxury styles & signature palace: day restores Glass and SmoothPlastic", allMaterial(taggedWindows(), "Glass") and allMaterial(taggedLamps(), "SmoothPlastic"))
   noThreadErrors("night")
 end
 
@@ -656,47 +695,75 @@ if should("geometry") then
   local main = Shim.buildMain(SCRIPTS)
   local CL = Shim.require(main.CityLayout)
   local HB = Shim.require(main.HouseBuilder)
-  local dump = {}
+  local expectedNames = { "Cozy cottage", "Modern box", "Townhouse", "Farmhouse", "Tall tower", "Seaside villa", "Luxury villa", "Glass penthouse", "Royal palace" }
+  local namesMatch = (HB.STYLE_COUNT == 9 and #HB.STYLE_NAMES == 9)
+  for i = 1, 9 do if HB.STYLE_NAMES[i] ~= expectedNames[i] then namesMatch = false end end
+  check("HouseBuilder exposes all 9 canonical styles", namesMatch, tostring(HB.STYLE_COUNT))
   local function local3(plot, w)
     local o = plot.root.Position
     local d = w - o
     local back = -plot.root.LookVector
     return d:Dot(plot.root.RightVector), d:Dot(plot.root.UpVector), d:Dot(back)
   end
+  local function inspectModel(model, plot, limitXZ)
+    local minx, maxx, miny, maxy, minz, maxz = 1e9, -1e9, 1e9, -1e9, 1e9, -1e9
+    local tinyOrNan, smallShadow, npcBlocked, badText, wallShadow, n = 0, 0, 0, 0, false, 0
+    local function textForbidden(s)
+      local l = tostring(s or ""):lower()
+      return l:find("owner", 1, true) ~= nil or l:find("my house", 1, true) ~= nil
+    end
+    Shim.walk(model, function(inst)
+      if textForbidden(inst.Name) then badText = badText + 1 end
+      for k, v in pairs(inst._attrs) do
+        if textForbidden(k) or textForbidden(v) then badText = badText + 1 end
+      end
+      if inst._class == "TextLabel" and textForbidden(inst.Text) then badText = badText + 1 end
+      if inst._class ~= "Part" then return end
+      n = n + 1
+      local s = inst.Size
+      if not (s.X >= 0.05 and s.Y >= 0.05 and s.Z >= 0.05) or s.X ~= s.X or s.Y ~= s.Y or s.Z ~= s.Z then tinyOrNan = tinyOrNan + 1 end
+      if math.max(s.X, s.Y, s.Z) <= 2.5 and inst.CastShadow ~= false then smallShadow = smallShadow + 1 end
+      if inst.Name:find("Wall") and inst.CastShadow then wallShadow = true end
+      local pMinX, pMaxX, pMinY, pMaxY, pMinZ, pMaxZ = 1e9, -1e9, 1e9, -1e9, 1e9, -1e9
+      for _, sx in ipairs({ -1, 1 }) do for _, sy in ipairs({ -1, 1 }) do for _, sz in ipairs({ -1, 1 }) do
+        local c = inst.CFrame * Vector3.new(sx * s.X / 2, sy * s.Y / 2, sz * s.Z / 2)
+        local lx, ly, lz = local3(plot, c)
+        minx, maxx = math.min(minx, lx), math.max(maxx, lx)
+        miny, maxy = math.min(miny, ly), math.max(maxy, ly)
+        minz, maxz = math.min(minz, lz), math.max(maxz, lz)
+        pMinX, pMaxX = math.min(pMinX, lx), math.max(pMaxX, lx)
+        pMinY, pMaxY = math.min(pMinY, ly), math.max(pMaxY, ly)
+        pMinZ, pMaxZ = math.min(pMinZ, lz), math.max(pMaxZ, lz)
+      end end end
+      if inst.Name ~= "NpcSpot" and pMaxY > 0.25 and pMaxX > -8.5 and pMinX < -6.5 and pMaxZ > -13.5 and pMinZ < -11.5 then
+        npcBlocked = npcBlocked + 1
+      end
+    end)
+    local okBounds = minx >= -limitXZ and maxx <= limitXZ and minz >= -limitXZ and maxz <= limitXZ and miny >= -0.5 and maxy <= 40 and tinyOrNan == 0
+    return okBounds, { minx = minx, maxx = maxx, miny = miny, maxy = maxy, minz = minz, maxz = maxz, parts = n, tiny = tinyOrNan, smallShadow = smallShadow, npcBlocked = npcBlocked, badText = badText, wallShadow = wallShadow }
+  end
   local worst = {}
-  for style = 1, 6 do
-    local perHouse = 0
+  for style = 1, HB.STYLE_COUNT do
+    local limitXZ = (style >= 7) and 19.81 or 20.01
     for seed = 1, 24 do
       local plotNumber = ({ 1, 3, 5, 7, 2, 12, 20, 33 })[(seed % 8) + 1]
       local plot = CL.plotInfo(plotNumber)
       local model = HB.build({ id = seed, display_name = "style" .. style .. "_s" .. seed, house_style = style, created_at = "2026-01-05T00:00:00+00:00" }, plot)
       model.Parent = game:GetService("Workspace")
-      local minx, maxx, miny, maxy, minz, maxz = 1e9, -1e9, 1e9, -1e9, 1e9, -1e9
-      local tinyOrNan = 0
-      local n = 0
-      Shim.walk(model, function(p)
-        if p._class ~= "Part" then return end
-        n = n + 1
-        local s = p.Size
-        if not (s.X >= 0.05 and s.Y >= 0.05 and s.Z >= 0.05) or s.X ~= s.X or s.Y ~= s.Y or s.Z ~= s.Z then tinyOrNan = tinyOrNan + 1 end
-        for _, sx in ipairs({ -1, 1 }) do for _, sy in ipairs({ -1, 1 }) do for _, sz in ipairs({ -1, 1 }) do
-          local c = p.CFrame * Vector3.new(sx * s.X / 2, sy * s.Y / 2, sz * s.Z / 2)
-          local lx, ly, lz = local3(plot, c)
-          minx, maxx = math.min(minx, lx), math.max(maxx, lx)
-          miny, maxy = math.min(miny, ly), math.max(maxy, ly)
-          minz, maxz = math.min(minz, lz), math.max(maxz, lz)
-        end end end
-      end)
-      perHouse = n
+      local okBounds, m = inspectModel(model, plot, limitXZ)
       local w = worst[style] or { minx = 1e9, maxx = -1e9, minz = 1e9, maxz = -1e9, maxy = 0, miny = 1e9 }
-      w.minx, w.maxx = math.min(w.minx, minx), math.max(w.maxx, maxx)
-      w.minz, w.maxz = math.min(w.minz, minz), math.max(w.maxz, maxz)
-      w.maxy, w.miny = math.max(w.maxy, maxy), math.min(w.miny, miny)
-      w.parts = n
+      w.minx, w.maxx = math.min(w.minx, m.minx), math.max(w.maxx, m.maxx)
+      w.minz, w.maxz = math.min(w.minz, m.minz), math.max(w.maxz, m.maxz)
+      w.maxy, w.miny = math.max(w.maxy, m.maxy), math.min(w.miny, m.miny)
+      w.parts = m.parts
       worst[style] = w
       check(string.format("style %d seed %d: inside the lot, above ground", style, seed),
-        minx >= -20.01 and maxx <= 20.01 and minz >= -20.01 and maxz <= 20.01 and miny >= -0.5 and maxy <= 40 and tinyOrNan == 0,
-        string.format("x[%.2f,%.2f] y[%.2f,%.2f] z[%.2f,%.2f] bad=%d", minx, maxx, miny, maxy, minz, maxz, tinyOrNan))
+        okBounds and m.smallShadow == 0 and m.npcBlocked == 0 and m.badText == 0,
+        string.format("x[%.2f,%.2f] y[%.2f,%.2f] z[%.2f,%.2f] bad=%d sh=%d npc=%d txt=%d", m.minx, m.maxx, m.miny, m.maxy, m.minz, m.maxz, m.tiny, m.smallShadow, m.npcBlocked, m.badText))
+      if style >= 7 then
+        check(string.format("style %d seed %d: parked metallic car and wall shadow", style, seed),
+          model:FindFirstChild("CarBody") ~= nil and m.wallShadow)
+      end
       local sign = model:FindFirstChild("NameSign")
       local look = sign.CFrame.LookVector
       check(string.format("style %d seed %d: sign faces the street", style, seed), near(look.X, plot.front.X, 1e-9) and near(look.Z, plot.front.Z, 1e-9))
@@ -705,10 +772,34 @@ if should("geometry") then
       model:Destroy()
     end
   end
-  for style = 1, 6 do
+  for style = 1, HB.STYLE_COUNT do
     local w = worst[style]
     io.write(string.format("  style %d (%s): %d parts, x[%.1f,%.1f] z[%.1f,%.1f] height up to %.1f\n", style, HB.STYLE_NAMES[style], w.parts, w.minx, w.maxx, w.minz, w.maxz, w.maxy))
   end
+
+  -- signature palace geometry & stealth checks across plot orientations, styles and name casing
+  local sigWorst = { minx = 1e9, maxx = -1e9, minz = 1e9, maxz = -1e9, maxy = 0, parts = 0 }
+  for i, plotNumber in ipairs({ 1, 3, 5, 7, 2, 12, 20, 33 }) do
+    local plot = CL.plotInfo(plotNumber)
+    local disp = (i % 2 == 0) and "Teja_Priyan_007" or "teja_priyan_007"
+    local model = HB.build({ id = 700 + i, display_name = disp, house_style = ((i - 1) % 9) + 1, created_at = "2026-01-05T00:00:00+00:00" }, plot)
+    model.Parent = game:GetService("Workspace")
+    local okBounds, m = inspectModel(model, plot, 19.81)
+    sigWorst.minx, sigWorst.maxx = math.min(sigWorst.minx, m.minx), math.max(sigWorst.maxx, m.maxx)
+    sigWorst.minz, sigWorst.maxz = math.min(sigWorst.minz, m.minz), math.max(sigWorst.maxz, m.maxz)
+    sigWorst.maxy, sigWorst.parts = math.max(sigWorst.maxy, m.maxy), m.parts
+    check("signature palace plot " .. plotNumber .. ": strictly inside [-19.8,19.8], clean shadows, clear NpcSpot, zero forbidden text",
+      okBounds and m.smallShadow == 0 and m.npcBlocked == 0 and m.badText == 0 and m.wallShadow
+      and model:FindFirstChild("GrandDome") ~= nil and model:FindFirstChild("InfinityWater") ~= nil and model:FindFirstChild("CarCrest") ~= nil,
+      string.format("x[%.2f,%.2f] y[%.2f,%.2f] z[%.2f,%.2f] sh=%d npc=%d txt=%d", m.minx, m.maxx, m.miny, m.maxy, m.minz, m.maxz, m.smallShadow, m.npcBlocked, m.badText))
+    local sign = model:FindFirstChild("NameSign")
+    local look = sign.CFrame.LookVector
+    check("signature palace plot " .. plotNumber .. ": sign faces the street and NpcSpot exists",
+      near(look.X, plot.front.X, 1e-9) and near(look.Z, plot.front.Z, 1e-9) and model:FindFirstChild("NpcSpot") ~= nil)
+    model:Destroy()
+  end
+  io.write(string.format("  signature palace (teja_priyan_007): %d parts, x[%.1f,%.1f] z[%.1f,%.1f] height up to %.1f\n",
+    sigWorst.parts, sigWorst.minx, sigWorst.maxx, sigWorst.minz, sigWorst.maxz, sigWorst.maxy))
   noThreadErrors("geometry")
 end
 
@@ -811,12 +902,12 @@ if should("fuzz") then
     for _ = 1, rnd(3) do
       local op = rnd(7)
       local row = db.rows[rnd(#db.rows)]
-      if op == 1 or op == 2 then names = names + 1; addRow(db, "fz" .. names, { style = rnd(6) })
+      if op == 1 or op == 2 then names = names + 1; addRow(db, "fz" .. names, { style = rnd(9) })
       elseif op == 3 and #db.rows > 5 then
         for i, r in ipairs(db.rows) do if r == row then table.remove(db.rows, i); break end end
       elseif op == 4 then row.hidden = not row.hidden
       elseif op == 5 then names = names + 1; row.display_name = "rn" .. names
-      elseif op == 6 then row.house_style = rnd(6)
+      elseif op == 6 then row.house_style = rnd(9)
       else row.roblox_username = (rnd(2) == 1) and "Roblox" or nil end
     end
     Shim.advance(60)
@@ -2791,9 +2882,10 @@ if should("privacy") then
   section("22. privacy sweep: no Roblox names or ids anywhere the other players (or the page) can see")
   local SECRETS = { "zz_robloxonly_q", "987654", "another_secret_name", "424242" }
   local db = newDb()
-  local f1 = addRow(db, "priv_a", { roblox = "Zz_RobloxOnly_Q", rid = 987654 })
-  local f2 = addRow(db, "priv_b", { roblox = "Another_Secret_Name", rid = 424242 })
-  local f3 = addRow(db, "priv_c")
+  local f1 = addRow(db, "priv_a", { roblox = "Zz_RobloxOnly_Q", rid = 987654, style = 7 })
+  local f2 = addRow(db, "priv_b", { roblox = "Another_Secret_Name", rid = 424242, style = 8 })
+  local f3 = addRow(db, "priv_c", { style = 9 })
+  local f4 = addRow(db, "teja_priyan_007", { roblox = "Zz_RobloxOnly_Q", rid = 987654, style = 9 })
   local main, ws = start(db, { PretendFollowerCount = 100 }, userSetup({ zz_robloxonly_q = 987654, another_secret_name = 424242 }))
   local M = mods(main)
   Shim.advance(40)
@@ -2805,9 +2897,16 @@ if should("privacy") then
   Shim.click(by, npcOf(ws, f2.id):FindFirstChild("Head"), { ignoreDistance = true })
   Shim.advance(0.5)
   Shim.click(by, houseByPlot(ws, f1.plot_number), { ignoreDistance = true })
+  Shim.advance(0.5)
+  Shim.click(by, houseByPlot(ws, f4.plot_number), { ignoreDistance = true })
   M.HI.toastAll("hello everyone")
   Shim.advance(2)
-  check("the follower with a real avatar has a real character, the other one too", npcCount(ws) == 3 and Shim.avatarOf(npcOf(ws, f1.id)) == 987654 and Shim.avatarOf(npcOf(ws, f2.id)) == 424242)
+  check("the follower with a real avatar has a real character, the other one too", npcCount(ws) == 4 and Shim.avatarOf(npcOf(ws, f1.id)) == 987654 and Shim.avatarOf(npcOf(ws, f2.id)) == 424242 and Shim.avatarOf(npcOf(ws, f4.id)) == 987654)
+  local byCards = Shim.remotesSentTo(by, "ShowHouse")
+  local sigCard = shown(byCards[#byCards]) or {}
+  check("signature palace click card uses identical 5-field format with zero extra metadata",
+    keyCount(sigCard) == 5 and sigCard.name == "@teja_priyan_007" and sigCard.plot == f4.plot_number and sigCard.style == "Royal palace" and sigCard.mine == false,
+    tostring(sigCard.name) .. "/" .. tostring(sigCard.style))
 
   local function leaksIn(text)
     local lower = tostring(text):lower()

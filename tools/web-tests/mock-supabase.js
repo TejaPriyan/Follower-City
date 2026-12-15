@@ -61,7 +61,7 @@
     if ("display_name" in f && !/^[a-z0-9._]{1,30}$/.test(f.display_name || "")) return check("followers_display_name_format");
     if ("roblox_username" in f && f.roblox_username != null && !/^[A-Za-z0-9_]{3,20}$/.test(f.roblox_username)) return check("followers_roblox_username_format");
     if ("roblox_user_id" in f && f.roblox_user_id != null && !(f.roblox_user_id > 0)) return check("followers_roblox_user_id_positive");
-    if ("house_style" in f && !(f.house_style >= 1 && f.house_style <= 6)) return check("followers_house_style_range");
+    if ("house_style" in f && !(f.house_style >= 1 && f.house_style <= 9)) return check("followers_house_style_range");
     if ("display_name" in f && db.followers.concat(pending || []).some((x) => x.id !== selfId && x.display_name === f.display_name)) {
       return { code: "23505", message: 'duplicate key value violates unique constraint "followers_display_name_key"' };
     }

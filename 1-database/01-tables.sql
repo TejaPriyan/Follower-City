@@ -9,7 +9,7 @@ create table if not exists public.followers (
   display_name    text        not null,                -- the Instagram name shown on the sign
   roblox_username text,                                -- optional
   roblox_user_id  bigint,                              -- optional, skips the username lookup
-  house_style     integer     not null default 1,      -- 1 to 6
+  house_style     integer     not null default 1,      -- 1 to 9
   plot_number     integer     not null,                -- filled in automatically below
   hidden          boolean     not null default false,  -- true = removed from the city
   created_at      timestamptz not null default now(),
@@ -23,7 +23,7 @@ create table if not exists public.followers (
   constraint followers_roblox_user_id_positive
     check (roblox_user_id is null or roblox_user_id > 0),
   constraint followers_house_style_range
-    check (house_style between 1 and 6),
+    check (house_style between 1 and 9),
   constraint followers_plot_number_positive
     check (plot_number > 0),
 

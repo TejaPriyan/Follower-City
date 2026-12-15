@@ -195,7 +195,10 @@ local function applyRows(list, wanted, skipped)
 		if not row then
 			removeHouse(id)
 			stats.removed = stats.removed + 1
-		elseif row.plot_number ~= entry.data.plot_number or row.house_style ~= entry.data.house_style then
+		elseif row.plot_number ~= entry.data.plot_number
+			or row.house_style ~= entry.data.house_style
+			or HouseBuilder.isSignatureName(row.display_name) ~= HouseBuilder.isSignatureName(entry.data.display_name)
+		then
 			rebuilding[id] = true
 			removeHouse(id)
 		end

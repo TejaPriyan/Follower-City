@@ -24,17 +24,17 @@ A complete beginner who runs an Instagram account. Plain English. Exact click pa
 
 | What | Command | Expected today |
 |---|---|---|
-| Roblox game logic (simulator) | `python3 tools/check.py` | `1091 checks passed, 0 failed`, `Consistency summary: 127 checks passed, 0 failed`, and `ALL GOOD` |
+| Roblox game logic (simulator) | `python3 tools/check.py` | `1405 checks passed, 0 failed`, `Consistency summary: 127 checks passed, 0 failed`, and `ALL GOOD` |
 | Same, plus rebuild and verify the `.rbxmx` | `python3 tools/check.py --build` | `ALL GOOD`, 17 items verified |
 | One test section | `python3 tools/check.py perf` | section names in `tools/README.md` |
-| Database and security rules | `bash tools/db-tests/run.sh` (needs a throwaway Postgres; never the real project) | `PASS count: 81` and `no failures`, twice |
-| Admin website | `node tools/web-tests/ui-test.js` (needs Playwright and Chromium) | `RESULT: 73 passed, 0 failed` |
+| Database and security rules | `bash tools/db-tests/run.sh` (needs a throwaway Postgres; never the real project) | `PASS count: 83` and `no failures`, twice |
+| Admin website | `node tools/web-tests/ui-test.js` (needs Playwright and Chromium) | `RESULT: 84 passed, 0 failed` |
 
 A Lua 5.3 interpreter is needed (`texlua`, `lua5.3`, `lua53` or `lua`; override with `LUA=/path`).
 
 ## Layout
 
-* `1-database/` four numbered, re-runnable SQL files (the owner pastes them into Supabase's SQL Editor).
+* `1-database/` five numbered, re-runnable SQL files (`01-tables.sql` to `05-luxury-styles.sql`; the owner pastes them into Supabase's SQL Editor).
 * `2-admin-website/` `index.html`, `app.js`, `config.js`, `style.css` (no build step).
 * `3-roblox-game/scripts/` numbered `.lua` files: **the source of truth**. `3-roblox-game/FollowerCity-Phase4.rbxmx` is generated from them; never edit it by hand.
 * `tools/` test suites (`lua/` simulator and tests, `db-tests/`, `web-tests/`), preview renderers (`render/`), `.rbxmx` builder and verifier (`build/`).
@@ -47,7 +47,7 @@ A Lua 5.3 interpreter is needed (`texlua`, `lua5.3`, `lua53` or `lua`; override 
 * **New or renamed module:** `tools/build/make_rbxmx.py` (module list), `tools/build/verify_rbxmx.py` (expected files, item count 17), `1-Main.lua` (require and start order; listeners must start before `FollowerSync.start()`), tests.
 * **Anything the owner reads (Output messages, steps):** `START-HERE.md`, `docs/testing-and-troubleshooting-guide.md`, and the test that expects the text.
 * **New displayed column or a changed column:** `01-tables.sql` or a new `05-...sql`, `02-security.sql` (grants and view), `04-city-version.sql` (fingerprint), `4-SupabaseClient.lua` (`COLUMNS`), `7-FollowerSync.lua` (`cleanRow` and change detection), DB tests, Lua tests.
-* **Milestones (100/500/1000), house styles (1 to 6), name patterns:** they exist in several places; see `docs/DATA-CONTRACT.md` section 5 and change all of them.
+* **Milestones (100/500/1000), house styles (1 to 9), name patterns:** they exist in several places; see `docs/DATA-CONTRACT.md` section 5 and change all of them.
 * **Test counts change:** update them in `tools/README.md`, `HANDOFF.md`, this file and `docs/KICKOFF-PROMPT.md`.
 * **Studio disagrees with the simulator:** fix the code **and** `tools/lua/shim.lua`, then add a test.
 

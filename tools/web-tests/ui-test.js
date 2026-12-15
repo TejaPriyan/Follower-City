@@ -1,5 +1,5 @@
 // Website tests: drives 2-admin-website in a real browser (Playwright + Chromium) against a pretend supabase-js
-// (mock-supabase.js, which mimics the database rules). 73 checks: sign-in, add, bulk add, edit, hide, delete, errors, phone layout.
+// (mock-supabase.js, which mimics the database rules). 84 checks: sign-in, add, bulk add, luxury upgrades, edit, hide, delete, errors, phone layout.
 //   npm install playwright && npx playwright install chromium      (once)
 //   node tools/web-tests/ui-test.js
 // Screenshots are written to tools/web-tests/shots/.   Exit code 0 = everything passed.
@@ -158,7 +158,12 @@ async function rowCount(page) { return page.locator("#registry-body tr").count()
   check("first page shows 50 rows", (await rowCount(page)) === 50);
   check("newest first by default", (await text(page, "#registry-body tr td.cell-name .name-main")) === "demo_120");
   check("hidden person has Hidden badge", (await rowFor(page, "demo_120").locator(".badge").textContent()) === "Hidden");
-  check("form house style menu has Random + 6", (await page.locator("#add-style option").count()) === 7);
+  check("form house style menu has Random + 9", (await page.locator("#add-style option").count()) === 10);
+  check("edit house style menu has 9 styles", (await page.locator("#edit-style option").count()) === 9);
+  check("luxury upgrade options have friendly tier labels",
+    (await page.locator('#add-style option[value="7"]').textContent()).includes("Luxury villa") &&
+    (await page.locator('#add-style option[value="8"]').textContent()).includes("Glass penthouse") &&
+    (await page.locator('#add-style option[value="9"]').textContent()).includes("Royal palace"));
   await page.screenshot({ path: SP + "/shots/app-desktop.png" });
 
   // pagination
@@ -255,6 +260,8 @@ async function rowCount(page) { return page.locator("#registry-body tr").count()
   const left = (await page.inputValue("#bulk-text")).split("\n");
   check("partial failure keeps only the 50 not added, in order", left.length === 50 && left[0] === "part_100" && left[49] === "part_149", [left.length, left[0], left[left.length - 1]]);
   check("100 saved before the failure", (await page.evaluate(() => window.__mock.db.followers.filter((r) => r.display_name.startsWith("part_")).length)) === 100);
+  check("bulk random styles stay in standard 1 to 6",
+    await page.evaluate(() => window.__mock.db.followers.filter((r) => r.display_name.startsWith("part_")).every((r) => r.house_style >= 1 && r.house_style <= 6)));
   await page.fill("#bulk-text", "");
 
   // edit
@@ -314,6 +321,45 @@ async function rowCount(page) { return page.locator("#registry-body tr").count()
   await toastHas(page, "Added @refill.ten on plot 10");
   check("the freed plot 10 is reused", true);
 
+  // luxury house styles 7, 8, 9 (add, registry badge, edit upgrade)
+  await page.fill("#add-name", "lux.villa");
+  await page.selectOption("#add-style", "7");
+  await page.click("#add-submit");
+  await toastHas(page, "Added @lux.villa");
+  const lux7 = await page.evaluate(() => window.__mock.db.followers.find((r) => r.display_name === "lux.villa"));
+  check("add luxury style 7 saves Luxury villa", lux7 && lux7.house_style === 7, lux7);
+  check("registry shows Luxury villa with luxury badge",
+    (await rowFor(page, "lux.villa").locator(".house-name").textContent()) === "Luxury villa" &&
+    (await rowFor(page, "lux.villa").locator(".luxury-badge").textContent()).includes("★") &&
+    (await rowFor(page, "lux.villa").locator(".badge").textContent()) === "In the city");
+
+  await page.fill("#add-name", "lux.pent");
+  await page.selectOption("#add-style", "8");
+  await page.click("#add-submit");
+  await toastHas(page, "Added @lux.pent");
+  const lux8 = await page.evaluate(() => window.__mock.db.followers.find((r) => r.display_name === "lux.pent"));
+  check("add luxury style 8 saves Glass penthouse", lux8 && lux8.house_style === 8, lux8);
+  check("registry shows Glass penthouse with 2-star luxury badge",
+    (await rowFor(page, "lux.pent").locator(".house-name").textContent()) === "Glass penthouse" &&
+    (await rowFor(page, "lux.pent").locator(".luxury-badge").textContent()).includes("★★"));
+
+  await page.fill("#search", "lux.villa");
+  await page.getByRole("button", { name: "Edit lux.villa" }).click();
+  await page.waitForSelector("#edit-dialog[open]");
+  check("edit dialog preselects luxury style 7", (await page.inputValue("#edit-style")) === "7");
+  await page.selectOption("#edit-style", "9");
+  await page.click("#edit-save");
+  await toastHas(page, "Saved @lux.villa");
+  const lux9 = await page.evaluate(() => window.__mock.db.followers.find((r) => r.display_name === "lux.villa"));
+  check("edit upgrades follower to style 9 (Royal palace)", lux9 && lux9.house_style === 9, lux9);
+  check("registry updates to Royal palace with 3-star badge",
+    (await rowFor(page, "lux.villa").locator(".house-name").textContent()) === "Royal palace" &&
+    (await rowFor(page, "lux.villa").locator(".luxury-badge").textContent()).includes("★★★"));
+  await page.fill("#search", "");
+
+  check("admin UI never mentions owner or teja_priyan_007",
+    await page.evaluate(() => !/\bowner\b|teja_priyan_007/i.test(document.body.textContent)));
+
   // session survives a reload, then sign out
   await page.reload();
   await until(page, () => !document.getElementById("app-view").hidden && document.querySelectorAll("#registry-body tr").length > 0);
@@ -349,6 +395,7 @@ async function rowCount(page) { return page.locator("#registry-body tr").count()
   // ===== Phone =====
   {
     const t = await open(browser, cfg(), { width: 390, height: 844 });
+    await t.page.evaluate(() => window.__mock.db.followers.push({ id: 9100, display_name: "lux.mobile", roblox_username: null, roblox_user_id: null, house_style: 9, plot_number: 121, hidden: false, created_at: new Date(Date.UTC(2026, 1, 1, 0, 0, 1)).toISOString() }));
     await t.page.screenshot({ path: SP + "/shots/login-mobile.png" });
     await login(t.page, "admin@example.com", "correct-horse");
     await until(t.page, () => document.querySelectorAll("#registry-body tr").length > 0);

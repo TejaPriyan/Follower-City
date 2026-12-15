@@ -11,7 +11,7 @@ A copy of it is in this folder: `docs/testing-and-troubleshooting-guide.md`.
 | Folder or file | What it is |
 |---|---|
 | `START-HERE.md` | This page. |
-| `1-database/` | 4 SQL files for Supabase. Run them in order, 01 to 04. |
+| `1-database/` | 5 SQL files for Supabase. Run 01 to 04 in order (and run `05-luxury-styles.sql` once if upgrading an older database to unlock luxury styles 7–9). |
 | `2-admin-website/` | Your private admin website (4 small files). |
 | `3-roblox-game/FollowerCity-Phase4.rbxmx` | The whole game as ONE file for Roblox Studio. |
 | `3-roblox-game/scripts/` | The same code as plain text files, in case you want to read it. You never need to open them. |
@@ -61,11 +61,11 @@ I found two Roblox rule questions that I could not settle. I did not change the 
 8. **File > Publish to Roblox.**
 9. **Restart the running servers**, otherwise players keep getting the old version: Creator Hub > Creations > your experience > Server Management, tick "Restart only servers with outdated versions", and restart.
 
-If you have not yet run `1-database/04-city-version.sql` in Supabase (SQL Editor > New query > paste > Run), run it once. It makes the game download far less data.
+If you have not yet run `1-database/04-city-version.sql` in Supabase (SQL Editor > New query > paste > Run), run it once. It makes the game download far less data. If your database was set up earlier with only house styles 1 to 6, also run `1-database/05-luxury-styles.sql` once to unlock luxury upgrade styles 7 to 9 (Luxury villa, Glass penthouse, Royal palace).
 
 ## B. You are starting from zero
 
-1. **Supabase**: create a project. Create ONE admin login first (Authentication > Users > Add user > Create new user, tick "Auto Confirm User"), then switch off public sign-ups (Authentication > Sign In / Providers > User Signups > turn OFF "Allow new users to sign up") so strangers cannot register accounts on your project. Then in the SQL Editor run, in order: `01-tables.sql`, `02-security.sql`, `03-test-data.sql` (optional demo followers), `04-city-version.sql`.
+1. **Supabase**: create a project. Create ONE admin login first (Authentication > Users > Add user > Create new user, tick "Auto Confirm User"), then switch off public sign-ups (Authentication > Sign In / Providers > User Signups > turn OFF "Allow new users to sign up") so strangers cannot register accounts on your project. Then in the SQL Editor run, in order: `01-tables.sql`, `02-security.sql`, `03-test-data.sql` (optional demo followers), `04-city-version.sql` (and `05-luxury-styles.sql` if upgrading an earlier database from 6 to 9 house styles; it is safe to run anytime).
 2. **Your two values**: from your Supabase project settings (Project Settings > API Keys) copy the project URL and the PUBLISHABLE key into `0-notes.txt`.
 3. **Website**: paste the two values into `2-admin-website/config.js`, then put the `2-admin-website` folder online (Netlify or GitHub Pages, as in your Phase 1 steps). Open the page and sign in with the admin login.
 4. **Game**: follow section A, steps 1 to 9. (In step 2 there is no old `Main` to delete.)
@@ -120,7 +120,7 @@ If your phone is below 30 FPS: set `StreamingTargetRadius` to 300, then `Charact
 
 ## What I could not check
 
-- **Nothing was run in real Roblox Studio.** I tested the game's logic with 1,091 automatic checks in a program that pretends to be Roblox. Your first Play test is the real test. If anything differs, copy the whole orange line from Output and send it to your assistant.
+- **Nothing was run in real Roblox Studio.** I tested the game's logic with 1,405 automatic checks in a program that pretends to be Roblox. Your first Play test is the real test. If anything differs, copy the whole orange line from Output and send it to your assistant.
 - **Frame rate on a phone could not be measured here.** The stats box and the `FakeFollowers` test on your own phone are the real check.
 - **Roblox's rules about showing Instagram names, and Roblox's text filter** (see "Read this before you make the game public" above). I could not settle either one.
 - Characters farther than the animation distance stand still to save battery. I expect them to hold a stiff pose with their arms out, but I have not seen it in Studio.

@@ -14,16 +14,26 @@
 
   // ---------- Settings ----------
 
-  // The numbers 1 to 6 are stored in the database. The Roblox game (Phase 2)
-  // builds the same six houses, so do not change the numbers.
+  // The numbers 1 to 9 are stored in the database. Styles 1 to 6 are standard
+  // houses (picked by Random); styles 7 to 9 are luxury upgrade tiers.
+  // The Roblox game and 3D city build the same nine houses, so do not change the numbers.
   const HOUSE_STYLES = [
     { id: 1, name: "Cozy cottage" },
     { id: 2, name: "Modern box" },
     { id: 3, name: "Townhouse" },
     { id: 4, name: "Farmhouse" },
     { id: 5, name: "Tall tower" },
-    { id: 6, name: "Seaside villa" }
+    { id: 6, name: "Seaside villa" },
+    { id: 7, name: "Luxury villa" },
+    { id: 8, name: "Glass penthouse" },
+    { id: 9, name: "Royal palace" }
   ];
+
+  const LUXURY_TIERS = {
+    7: { optionLabel: "Luxury villa ★ (Comment & Tag)", badge: "★ Luxury", title: "Luxury upgrade: Comment & Tag" },
+    8: { optionLabel: "Glass penthouse ★★ (Share & Tag)", badge: "★★ Luxury", title: "Luxury upgrade: Share & Tag" },
+    9: { optionLabel: "Royal palace ★★★ (VIP Estate)", badge: "★★★ VIP", title: "Luxury upgrade: VIP Estate" }
+  };
 
   const MILESTONES = [
     { at: 100, name: "Beach district" },
@@ -96,8 +106,9 @@
     toastTimer = setTimeout(() => { box.hidden = true; }, kind === "error" ? 8000 : 4500);
   }
 
+  // Standard followers pick randomly from styles 1 to 6; luxury styles 7 to 9 are awarded intentionally.
   function randomStyle() {
-    return 1 + Math.floor(Math.random() * HOUSE_STYLES.length);
+    return 1 + Math.floor(Math.random() * 6);
   }
 
   // ---------- Cleaning and checking what you type ----------
@@ -247,6 +258,7 @@
 
   function buildRow(r) {
     const style = HOUSE_STYLES.find((s) => s.id === r.house_style);
+    const tier = LUXURY_TIERS[r.house_style];
     const dt = new Date(r.created_at);
     const joined = Number.isNaN(dt.getTime())
       ? "—"
@@ -260,7 +272,9 @@
       el("td", { class: "cell-name", "data-label": "Instagram name" },
         el("span", { class: "name-main", text: r.display_name }),
         r.roblox_username ? el("span", { class: "name-sub", text: "Roblox: " + r.roblox_username }) : null),
-      el("td", { class: "cell-house", "data-label": "House", text: style ? style.name : "Style " + r.house_style }),
+      el("td", { class: "cell-house", "data-label": "House" },
+        el("span", { class: "house-name", text: style ? style.name : "Style " + r.house_style }),
+        tier ? el("span", { class: "luxury-badge", text: tier.badge, title: tier.title }) : null),
       el("td", { class: "cell-joined", "data-label": "Joined", text: joined }),
       el("td", { class: "cell-status", "data-label": "Status" },
         el("span", { class: "badge" + (r.hidden ? " badge-hidden" : ""), text: r.hidden ? "Hidden" : "In the city" })),
@@ -712,8 +726,10 @@
     // Fill the house style menus from the one list at the top of this file.
     $("add-style").append(el("option", { value: "random", text: "Random" }));
     for (const s of HOUSE_STYLES) {
-      $("add-style").append(el("option", { value: String(s.id), text: s.name }));
-      $("edit-style").append(el("option", { value: String(s.id), text: s.name }));
+      const tier = LUXURY_TIERS[s.id];
+      const label = tier ? tier.optionLabel : s.name;
+      $("add-style").append(el("option", { value: String(s.id), text: label }));
+      $("edit-style").append(el("option", { value: String(s.id), text: label }));
     }
 
     $("login-form").addEventListener("submit", onLogin);

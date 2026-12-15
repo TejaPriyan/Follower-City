@@ -8,8 +8,8 @@ Start with **[START-HERE.md](START-HERE.md)** for the full beginner setup and te
 
 | Folder / file | Purpose |
 |---|---|
-| `1-database/` | Four numbered, re-runnable SQL files (`01` to `04`) for Supabase SQL Editor. |
-| `2-admin-website/` | Static admin website (`index.html`, `app.js`, `style.css`, `config.js`). |
+| `1-database/` | Five numbered, re-runnable SQL files (`01` to `05`, including `05-luxury-styles.sql` to unlock luxury upgrade styles 7–9 on existing databases) for Supabase SQL Editor. |
+| `2-admin-website/` | Static admin website (`index.html`, `app.js`, `style.css`, `config.js`) plus the public 3D web city (`city.html`, `city.js`). |
 | `3-roblox-game/FollowerCity-Phase4.rbxmx` | Ready-to-insert Roblox Studio game file (generated from `3-roblox-game/scripts/*.lua`). |
 | `docs/` | Data contract, game reference, troubleshooting guide, original brief. |
 | `tools/` | Offline test suites (Lua simulator, DB/RLS suite, Playwright website suite, cross-file consistency check) and `.rbxmx` / Vercel builders. |
@@ -28,9 +28,9 @@ This repository includes `vercel.json` and `tools/build/vercel_site.mjs` so you 
 ## Running Offline Checks
 
 ```bash
-python3 tools/check.py --build          # Lua 5.3 syntax + 1,091 simulator checks + 127 consistency checks + .rbxmx build/verify
-node tools/web-tests/ui-test.js         # 73 Playwright browser checks (requires Playwright + Chromium)
-bash tools/db-tests/run.sh              # 81 Postgres/RLS checks x2 variants (throwaway Postgres only)
+python3 tools/check.py --build          # Lua 5.3 syntax + 1,405 simulator checks + 127 consistency checks + .rbxmx build/verify
+node tools/web-tests/ui-test.js         # 84 Playwright browser checks (requires Playwright + Chromium)
+bash tools/db-tests/run.sh              # 83 Postgres/RLS checks x2 variants (throwaway Postgres only)
 ```
 
 > **Note before going public on Roblox:** Keep your Roblox experience **Private** until `R1` (showing Instagram handles on signs) and `R2` (`TextService` filtering) in [START-HERE.md](START-HERE.md) / [HANDOFF.md](HANDOFF.md) are resolved.

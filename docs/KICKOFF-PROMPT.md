@@ -11,7 +11,7 @@ Read, in this order: AGENTS.md (already loaded), HANDOFF.md (all of it), docs/or
 
 Do this now:
 
-1. Run the three test suites from the project folder and tell me the results in plain English. Expected: `python3 tools/check.py` gives "1091 checks passed, 0 failed"; `bash tools/db-tests/run.sh` (a throwaway Postgres only, never my real Supabase) gives "PASS count: 81" twice; `node tools/web-tests/ui-test.js` gives "73 passed, 0 failed". If a tool is missing, say which one and run what you can.
+1. Run the three test suites from the project folder and tell me the results in plain English. Expected: `python3 tools/check.py` gives "1405 checks passed, 0 failed"; `bash tools/db-tests/run.sh` (a throwaway Postgres only, never my real Supabase) gives "PASS count: 83" twice (and `1-database/05-luxury-styles.sql` upgrades older 1–6 style databases to styles 1–9); `node tools/web-tests/ui-test.js` gives "84 passed, 0 failed". If a tool is missing, say which one and run what you can.
 
 2. Plan the first real run in Roblox Studio from HANDOFF.md section 9 ("Not yet verified in Roblox Studio"). Roblox Studio has a built-in MCP server and Roblox's documentation lists Antigravity as a quick-connect client (https://create.roblox.com/docs/studio/mcp). Check whether you can use it. If yes, tell me the 3 or 4 clicks I must do in Studio (work on a COPY of my place, never the real one), then run items V16, V1, V2, V3, V6, V7 and V15 yourself, using Play, the Output window and screenshots, and tell me what you saw. If you cannot use it, give me the 10-minute test from START-HERE.md and ask me to paste the Output window text back to you.
 

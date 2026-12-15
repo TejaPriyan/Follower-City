@@ -37,7 +37,7 @@ Written on 2026-12-07 by Claude (Anthropic) for the project owner, who is moving
 
 * All five phases of the original brief (0 to 4) are built and were delivered to the owner as zip files and a guide (section 14).
 * The code is feature-complete against the brief.
-* Three offline test suites pass: the Roblox game logic (1,091 checks in 26 sections), the database and its security rules (81 checks, run twice, plus 20 simultaneous inserts), and the admin website (73 checks in a real browser). See section 10.
+* Three offline test suites pass: the Roblox game logic (1,405 checks in 26 sections), the database and its security rules (83 checks, run twice, plus 20 simultaneous inserts), and the admin website (84 checks in a real browser). See section 10.
 * **Nothing has been run in real Roblox Studio, against a real Supabase project, or on a real phone by me.** The Roblox suite runs the scripts in a small simulator I wrote (`tools/lua/shim.lua`) that models Roblox as I understand it from the documentation. The owner has not sent me any real-world test result, so assume the real first run has not happened. The project is "complete and simulator-tested, not field-tested".
 
 **Your first job.** Do the first real run (section 9) and fix what differs. **Roblox Studio has a built-in MCP server and its documentation lists Antigravity as a quick-connect client** (section 9, "How to do the first run"). That means you can probably run the game in real Studio yourself, read its Output window, take screenshots and inspect the world, which is the thing I could not do. The owner only has to switch the server on.
@@ -176,12 +176,12 @@ Why polling: `HttpService` can only make requests, it cannot keep a connection o
 
 Full detail: `docs/DATA-CONTRACT.md`.
 
-* Table `public.followers`: `id`, `display_name` (`^[a-z0-9._]{1,30}$`, unique), `roblox_username` (optional, `^[A-Za-z0-9_]{3,20}$`), `roblox_user_id` (optional, greater than 0), `house_style` (1 to 6), `plot_number` (unique, set by a trigger), `hidden`, `created_at`.
+* Table `public.followers`: `id`, `display_name` (`^[a-z0-9._]{1,30}$`, unique), `roblox_username` (optional, `^[A-Za-z0-9_]{3,20}$`), `roblox_user_id` (optional, greater than 0), `house_style` (1 to 9: 1–6 standard, 7–9 luxury upgrades), `plot_number` (unique, set by a trigger), `hidden`, `created_at`.
 * The trigger gives each new row the lowest free plot number under an advisory lock. Hidden rows keep their plot; deleted rows free it.
 * `public.admins` holds the one admin user; `public.is_admin()` is used by every write policy.
 * `anon` (the game, anyone with the publishable key) can only `SELECT` visible rows (`hidden = false`). The owner's login can insert, update (only the five editable columns) and delete.
 * Views `public_followers` (what the game downloads) and `public_city_version` (a row count and an md5 fingerprint, so the game can ask "anything new?" with a tiny request).
-* All four SQL files are re-runnable.
+* All five SQL files (`01-tables.sql` to `05-luxury-styles.sql`) are re-runnable.
 
 ---
 
@@ -193,7 +193,7 @@ Full detail: `docs/GAME-REFERENCE.md`.
 * `Config` is the only file the owner edits (two Supabase values, then optional settings).
 * Startup: build the empty city and spawn, start day and night, switch on the listeners (characters, click card, player homes, districts, board, stress test, client settings), then start syncing with Supabase.
 * Sync: ask `public_city_version` for the fingerprint; if it changed, download `public_followers` in pages of 1000; validate every row; build, rebuild, update or remove houses; grow the city by whole rings when needed.
-* Houses are about 51 anchored Parts each, built from code, six styles. Houses, districts and characters are Atomic models so they stream in as a unit.
+* Houses are anchored Parts built from code, nine styles (6 standard + 3 luxury upgrades). Houses, districts and characters are Atomic models so they stream in as a unit.
 * Characters are server-side anchored NPCs; their idle animation is played only on each player's own screen, only when near.
 * Players see only: the Instagram name, the join date, the plot number and the style name.
 
@@ -206,7 +206,7 @@ Full detail: `docs/GAME-REFERENCE.md`.
 * `index.html`: login panel, setup-needed panel, counter, "Add a follower" form, "Add many at once" form, searchable list, edit dialog. Loads `@supabase/supabase-js@2.120.0` from jsDelivr (pinned with a Subresource Integrity hash), then `config.js`, then `app.js`.
 * `config.js`: `window.FOLLOWER_CITY_CONFIG = {SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY}`. Placeholders until the owner fills them in. If a placeholder, a secret key or a bad URL is found, the page shows a "Setup needed" message in plain English instead of starting.
 * `app.js`: one IIFE. Builds all DOM with an `el()` helper that uses `textContent` (never `innerHTML`), so a name can never inject markup. `cleanInstagram` accepts `@name`, upper case and `instagram.com/name` links. After sign-in it asks for its own row in `admins`; a login that is not the admin is signed out with a message. Lists all rows in pages of 1000 (`range`), shows 50 at a time. Friendly messages for the usual Supabase error codes (`23505` already in the city, `23514` value not allowed, missing tables, auth errors).
-* Constants that mirror the game: `HOUSE_STYLES` (1 to 6), `MILESTONES` (100/500/1000), `IG_RE`, `ROBLOX_RE`.
+* Constants that mirror the game: `HOUSE_STYLES` (1 to 9), `MILESTONES` (100/500/1000), `IG_RE`, `ROBLOX_RE`.
 * Security does not depend on the page: Row Level Security and the `admins` table decide who can write. The page may be public.
 * Tests: `tools/web-tests/ui-test.js` (section 10).
 
@@ -288,9 +288,9 @@ All three suites run offline and none touches a real Supabase project or Roblox.
 
 | Part | Command | Needs | Expected today |
 |---|---|---|---|
-| Roblox game (16 Luau scripts, in a simulator) | `python3 tools/check.py` (add `--build` to rebuild and verify the `.rbxmx`; add a section name to run one section) | Python 3 and a **Lua 5.3** interpreter (`texlua` from TeX Live, `lua5.3`, `lua53` or `lua`; override with `LUA=/path`) | `1091 checks passed, 0 failed`, `ALL GOOD` (about 10 seconds) |
-| Database (the four SQL files and the security rules) | `bash tools/db-tests/run.sh` | `psql` and a throwaway Postgres 14 or newer you may create databases on (the header of `run.sh` has a Docker example). **Never point it at the real Supabase project.** | `PASS count: 81` and `no failures`, twice (once per default-grant variant), plus `rows: N, distinct plots: N` with equal numbers (20 simultaneous inserts) |
-| Admin website (real Chromium, fake supabase-js) | `node tools/web-tests/ui-test.js` | Node, `npm install playwright && npx playwright install chromium` | `RESULT: 73 passed, 0 failed` |
+| Roblox game (16 Luau scripts, in a simulator) | `python3 tools/check.py` (add `--build` to rebuild and verify the `.rbxmx`; add a section name to run one section) | Python 3 and a **Lua 5.3** interpreter (`texlua` from TeX Live, `lua5.3`, `lua53` or `lua`; override with `LUA=/path`) | `1405 checks passed, 0 failed`, `ALL GOOD` (about 10 seconds) |
+| Database (SQL files 01 to 05 and the security rules) | `bash tools/db-tests/run.sh` | `psql` and a throwaway Postgres 14 or newer you may create databases on (the header of `run.sh` has a Docker example). **Never point it at the real Supabase project.** | `PASS count: 83` and `no failures`, twice (once per default-grant variant), plus `rows: N, distinct plots: N` with equal numbers (20 simultaneous inserts) |
+| Admin website (real Chromium, fake supabase-js) | `node tools/web-tests/ui-test.js` | Node, `npm install playwright && npx playwright install chromium` | `RESULT: 84 passed, 0 failed` |
 
 The Roblox suite's 26 sections (names you can pass to `check.py`):
 
@@ -421,7 +421,7 @@ I found no Roblox statement that clearly allows or forbids a plain, unlinked fol
 |---|---|---|
 | `START-HERE.md` | One-page owner guide: folder table, update steps, 10-minute test, phone test, common problems, built-in rules, what could not be checked | The owner |
 | `HANDOFF.md` (this file), `AGENTS.md`, `.agents/rules/*.md`, `docs/*` | Hand-off, always-on rules for Antigravity, rules triggered by file type or task, ready kickoff prompt, original brief, data contract, game reference, the troubleshooting guide as Markdown | You |
-| `1-database/01-tables.sql` to `04-city-version.sql` | Table, trigger, admin list, security rules, public views, demo data, fingerprint view | Supabase SQL Editor |
+| `1-database/01-tables.sql` to `05-luxury-styles.sql` | Table, trigger, admin list, security rules, public views, demo data, fingerprint view, and luxury styles upgrade migration (1–9) | Supabase SQL Editor |
 | `2-admin-website/` | `index.html`, `app.js`, `config.js`, `style.css` | Netlify or GitHub Pages |
 | `3-roblox-game/FollowerCity-Phase4.rbxmx` | The whole game as one file (generated) | Studio, Insert from File |
 | `3-roblox-game/scripts/*.lua` | The same code as plain text, numbered 1 to 16 (source of truth) | You |
@@ -433,7 +433,7 @@ I found no Roblox statement that clearly allows or forbids a plain, unlinked fol
 **What the running system outputs**
 
 * Supabase holds the list; the website shows the list, a live counter and the next milestone.
-* The game builds, per visible follower: a house (one of six styles) with a name sign, a character, a click card; per milestone: a district; always: the town square with a welcome sign, signpost and follower board, a day and night cycle, optional music.
+* The game builds, per visible follower: a house (one of nine styles: 6 standard + 3 luxury upgrades) with a name sign, a character, a click card; per milestone: a district; always: the town square with a welcome sign, signpost and follower board, a day and night cycle, optional music.
 * Output window lines are plain-English status and warnings (the guide lists them).
 
 ---

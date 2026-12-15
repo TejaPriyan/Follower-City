@@ -10,6 +10,25 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700&display=swap">
   <link rel="stylesheet" href="style.css">
+  <style>
+    .luxury-badge {
+      display: inline-block;
+      margin-left: 0.4rem;
+      padding: 0.08rem 0.5rem;
+      font-size: 0.8rem;
+      font-weight: 600;
+      line-height: 1.35;
+      color: #5A4300;
+      background: #FFF0B8;
+      border: 1px solid #E5B93A;
+      border-radius: 999px;
+      vertical-align: middle;
+    }
+    @media (max-width: 52rem) {
+      .cell-house { white-space: normal; }
+      .luxury-badge { display: block; width: fit-content; margin: 0.2rem 0 0; }
+    }
+  </style>
 </head>
 <body>
 
@@ -86,6 +105,7 @@
             <div class="field">
               <label for="add-style">House style</label>
               <select id="add-style" name="style"></select>
+              <p class="hint">Random picks from standard houses (1–6). Choose a ★ luxury style (7–9) to upgrade followers who comment, tag friends, or share.</p>
             </div>
             <p id="add-error" class="form-error" role="alert" hidden></p>
             <button id="add-submit" class="btn btn-primary" type="submit">Add follower</button>
@@ -178,6 +198,7 @@
       <div class="field">
         <label for="edit-style">House style</label>
         <select id="edit-style"></select>
+        <p class="hint">Upgrade a follower's house anytime: ★ Luxury villa (Comment &amp; Tag), ★★ Glass penthouse (Share &amp; Tag), or ★★★ Royal palace (VIP Estate).</p>
       </div>
       <p id="edit-error" class="form-error" role="alert" hidden></p>
       <div class="dialog-actions">

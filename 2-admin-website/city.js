@@ -4,7 +4,7 @@
      single-finger look + simultaneous thumb D-pad, portrait FOV scaling,
      clean collapsible mobile menu, autocomplete search & house tour
    - Shareable direct house links (`?house=username`) + golden yard glow
-   - Detailed architectural houses (6 styles), gardens, picket fences,
+   - Detailed architectural houses (9 styles), gardens, picket fences,
      mailboxes, welcome mats, chimney smoke, scenic valley hills & trees,
      Town Square fountain & warm fairy string lights, animated cars with
      headlights, soaring sky birds, drifting clouds, real-time sky/stars,
@@ -13,7 +13,17 @@
    ----------------------------------------------------------------- */
 import * as THREE from "three";
 
-const STYLE_NAMES = ["Cozy cottage", "Modern box", "Townhouse", "Farmhouse", "Tall tower", "Seaside villa"];
+const STYLE_NAMES = [
+  "Cozy cottage",
+  "Modern box",
+  "Townhouse",
+  "Farmhouse",
+  "Tall tower",
+  "Seaside villa",
+  "Luxury villa",
+  "Glass penthouse",
+  "Royal palace"
+];
 const MILESTONES = [
   { at: 100, name: "Beach", label: "Beach district" },
   { at: 500, name: "Hill", label: "Hill district" },
@@ -42,9 +52,9 @@ const SAMPLE_FOLLOWERS = [
   { id: 4,  display_name: "demo_sam",          house_style: 4, plot_number: 4,  created_at: "2026-12-15T09:00:00Z" },
   { id: 5,  display_name: "demo_nora",         house_style: 5, plot_number: 5,  created_at: "2026-12-15T09:00:00Z" },
   { id: 6,  display_name: "demo_kai",          house_style: 6, plot_number: 6,  created_at: "2026-12-15T09:00:00Z" },
-  { id: 7,  display_name: "demo_zoe",          house_style: 1, plot_number: 7,  created_at: "2026-12-15T09:00:00Z" },
-  { id: 8,  display_name: "demo_arjun",        house_style: 2, plot_number: 8,  created_at: "2026-12-15T09:00:00Z" },
-  { id: 9,  display_name: "demo_lina",         house_style: 3, plot_number: 9,  created_at: "2026-12-15T09:00:00Z" },
+  { id: 7,  display_name: "demo_zoe",          house_style: 7, plot_number: 7,  created_at: "2026-12-15T09:00:00Z" },
+  { id: 8,  display_name: "demo_arjun",        house_style: 8, plot_number: 8,  created_at: "2026-12-15T09:00:00Z" },
+  { id: 9,  display_name: "demo_lina",         house_style: 9, plot_number: 9,  created_at: "2026-12-15T09:00:00Z" },
   { id: 10, display_name: "demo_omar",         house_style: 4, plot_number: 10, created_at: "2026-12-15T09:00:00Z" },
   { id: 11, display_name: "demo_roblox_test",  house_style: 5, plot_number: 11, created_at: "2026-12-15T09:00:00Z" },
   { id: 12, display_name: "demo_builder_test", house_style: 6, plot_number: 12, created_at: "2026-12-15T09:00:00Z" }
@@ -364,7 +374,220 @@ const TEX = (() => {
     }
   }, 6, 4);
 
-  return { grass, asphalt, cobble, plaza, sidewalk, brick, siding, stucco, cedar, shingles, stone, winDay, winEmissive, glow, sand, water };
+  const marble = makeTex(256, 256, (c, w, h) => {
+    const g = c.createLinearGradient(0, 0, w, h);
+    g.addColorStop(0, "#fdfcfa");
+    g.addColorStop(0.5, "#f4f2ee");
+    g.addColorStop(1, "#faf8f4");
+    c.fillStyle = g;
+    c.fillRect(0, 0, w, h);
+    for (let i = 0; i < 16; i++) {
+      c.strokeStyle = i % 3 === 0 ? "rgba(168,164,158,0.26)" : "rgba(196,190,180,0.18)";
+      c.lineWidth = 1 + (hashInt(i, 149) % 3);
+      c.beginPath();
+      let x = (hashInt(i, 151) % w) - 40;
+      let y = (hashInt(i, 157) % h);
+      c.moveTo(x, y);
+      for (let s = 0; s < 5; s++) {
+        x += 34 + (hashInt(i * 11 + s, 163) % 32);
+        y += ((hashInt(i * 13 + s, 167) % 44) - 22);
+        c.lineTo(x, y);
+      }
+      c.stroke();
+    }
+    // Subtle ashlar stone block joints
+    c.strokeStyle = "rgba(205,198,186,0.22)";
+    c.lineWidth = 1;
+    for (let r = 0; r < 4; r++) {
+      const y = (r + 1) * (h / 4);
+      c.beginPath(); c.moveTo(0, y); c.lineTo(w, y); c.stroke();
+    }
+  }, 2, 2);
+
+  const marbleFloor = makeTex(256, 256, (c, w, h) => {
+    c.fillStyle = "#f7f4ee";
+    c.fillRect(0, 0, w, h);
+    const n = 4, s = w / n;
+    for (let r = 0; r < n; r++) for (let col = 0; col < n; col++) {
+      const v = 238 + (hashInt(r * 19 + col, 173) % 14);
+      c.fillStyle = `rgb(${v},${v - 2},${v - 6})`;
+      c.fillRect(col * s + 2, r * s + 2, s - 4, s - 4);
+      c.strokeStyle = "rgba(214,180,98,0.26)";
+      c.lineWidth = 1.5;
+      c.strokeRect(col * s + 3, r * s + 3, s - 6, s - 6);
+    }
+    for (let i = 0; i < 12; i++) {
+      c.strokeStyle = "rgba(176,172,165,0.2)";
+      c.lineWidth = 1.4;
+      c.beginPath();
+      c.moveTo(hashInt(i, 179) % w, hashInt(i, 181) % h);
+      c.lineTo((hashInt(i, 191) % w), (hashInt(i, 193) % h));
+      c.stroke();
+    }
+  }, 3, 3);
+
+  const goldBrush = makeTex(128, 128, (c, w, h) => {
+    const g = c.createLinearGradient(0, 0, w, h);
+    g.addColorStop(0, "#ffe491");
+    g.addColorStop(0.45, "#f0bf4c");
+    g.addColorStop(1, "#ffdf82");
+    c.fillStyle = g;
+    c.fillRect(0, 0, w, h);
+    for (let i = 0; i < 140; i++) {
+      const y = hashInt(i, 197) % h;
+      c.fillStyle = i % 2 === 0 ? "rgba(255,250,220,0.16)" : "rgba(155,112,24,0.14)";
+      c.fillRect(0, y, w, 1);
+    }
+  }, 2, 2);
+
+  const poolTile = makeTex(256, 256, (c, w, h) => {
+    const g = c.createLinearGradient(0, 0, w, h);
+    g.addColorStop(0, "#1dd6e8");
+    g.addColorStop(0.5, "#36ecfa");
+    g.addColorStop(1, "#14b9d6");
+    c.fillStyle = g;
+    c.fillRect(0, 0, w, h);
+    const step = 16;
+    c.strokeStyle = "rgba(255,255,255,0.22)";
+    c.lineWidth = 1;
+    for (let i = 0; i <= w; i += step) {
+      c.beginPath(); c.moveTo(i, 0); c.lineTo(i, h); c.stroke();
+      c.beginPath(); c.moveTo(0, i); c.lineTo(w, i); c.stroke();
+    }
+    // Luminous underwater caustic webs
+    for (let i = 0; i < 42; i++) {
+      const x = hashInt(i, 227) % w, y = hashInt(i, 229) % h;
+      const r = 10 + (hashInt(i, 233) % 24);
+      c.strokeStyle = "rgba(215,255,255,0.34)";
+      c.lineWidth = 2;
+      c.beginPath();
+      c.ellipse(x, y, r, r * 0.52, (hashInt(i, 239) % 314) / 100, 0, Math.PI * 2);
+      c.stroke();
+    }
+  }, 2, 2);
+
+  const limestone = makeTex(256, 256, (c, w, h) => {
+    c.fillStyle = "#efe7da";
+    c.fillRect(0, 0, w, h);
+    const rows = 8, cols = 4, bw = w / cols, bh = h / rows;
+    for (let r = 0; r < rows; r++) {
+      const off = (r % 2) * (bw * 0.5);
+      for (let col = -1; col <= cols; col++) {
+        const v = 224 + (hashInt(r * 23 + col, 241) % 20);
+        c.fillStyle = `rgb(${v},${v - 7},${v - 18})`;
+        c.fillRect(col * bw + off + 1, r * bh + 1, bw - 2, bh - 2);
+      }
+    }
+  }, 3, 2);
+
+  const archWinDay = makeTex(128, 192, (c, w, h) => {
+    const g = c.createLinearGradient(0, 0, w, h);
+    g.addColorStop(0, "#a8dcff");
+    g.addColorStop(0.45, "#4d82b0");
+    g.addColorStop(1, "#223b57");
+    c.fillStyle = g;
+    c.fillRect(0, 0, w, h);
+    // Crisp specular diagonal reflection
+    c.fillStyle = "rgba(255,255,255,0.28)";
+    c.beginPath();
+    c.moveTo(0, 0); c.lineTo(w * 0.78, 0); c.lineTo(0, h * 0.58); c.closePath(); c.fill();
+    // Fine champagne-gold mullion grid
+    c.fillStyle = "#e6c368";
+    c.fillRect(0, 0, w, 6); c.fillRect(0, h - 6, w, 6);
+    c.fillRect(0, 0, 6, h); c.fillRect(w - 6, 0, 6, h);
+    c.fillRect(w / 2 - 2.5, 0, 5, h);
+    c.fillRect(0, h * 0.34, w, 5);
+    c.fillRect(0, h * 0.67, w, 5);
+  }, 1, 1);
+
+  const archWinEmissive = makeTex(128, 192, (c, w, h) => {
+    const bg = c.createLinearGradient(0, 0, 0, h);
+    bg.addColorStop(0, "#5c3312");
+    bg.addColorStop(0.45, "#d88a2e");
+    bg.addColorStop(1, "#854b1a");
+    c.fillStyle = bg;
+    c.fillRect(0, 0, w, h);
+    // Warm golden crystal chandelier glow inside the upper pane!
+    const ch = c.createRadialGradient(w * 0.5, h * 0.32, 4, w * 0.5, h * 0.36, w * 0.58);
+    ch.addColorStop(0, "#ffffff");
+    ch.addColorStop(0.26, "#fff2b5");
+    ch.addColorStop(0.62, "#ffbe4f");
+    ch.addColorStop(1, "rgba(210,115,30,0)");
+    c.fillStyle = ch;
+    c.fillRect(0, 0, w, h);
+    // Chandelier crystal droplets silhouette sparkles
+    c.fillStyle = "#fffbe0";
+    for (let i = -2; i <= 2; i++) {
+      c.beginPath();
+      c.arc(w * 0.5 + i * 11, h * 0.30 + Math.abs(i) * 2.5, 3.2, 0, Math.PI * 2);
+      c.fill();
+    }
+    // Dark mullion grid over warm interior
+    c.fillStyle = "#2b1d12";
+    c.fillRect(0, 0, w, 6); c.fillRect(0, h - 6, w, 6);
+    c.fillRect(0, 0, 6, h); c.fillRect(w - 6, 0, 6, h);
+    c.fillRect(w / 2 - 2.5, 0, 5, h);
+    c.fillRect(0, h * 0.34, w, 5);
+    c.fillRect(0, h * 0.67, w, 5);
+  }, 1, 1);
+
+  const curtainGlassDay = makeTex(256, 128, (c, w, h) => {
+    const g = c.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, "#8ed2f7");
+    g.addColorStop(0.42, "#3c719a");
+    g.addColorStop(1, "#182c42");
+    c.fillStyle = g;
+    c.fillRect(0, 0, w, h);
+    // Sweeping panoramic sky sheen bands
+    c.fillStyle = "rgba(255,255,255,0.22)";
+    c.beginPath();
+    c.moveTo(24, 0); c.lineTo(106, 0); c.lineTo(44, h); c.lineTo(0, h); c.closePath(); c.fill();
+    c.beginPath();
+    c.moveTo(148, 0); c.lineTo(188, 0); c.lineTo(132, h); c.lineTo(96, h); c.closePath(); c.fill();
+    // Sleek dark chrome mullions
+    c.fillStyle = "#1d2734";
+    for (let x = 0; x <= w; x += w / 4) c.fillRect(x - 2, 0, 4, h);
+    c.fillRect(0, 0, w, 4); c.fillRect(0, h - 4, w, 4);
+  }, 1, 1);
+
+  const curtainGlassEmissive = makeTex(256, 128, (c, w, h) => {
+    const g = c.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, "#ffdfa0");
+    g.addColorStop(0.55, "#f0a94c");
+    g.addColorStop(1, "#6b4322");
+    c.fillStyle = g;
+    c.fillRect(0, 0, w, h);
+    // Recessed ceiling spotlights inside penthouse
+    for (let i = 0; i < 4; i++) {
+      const lx = (i + 0.5) * (w / 4);
+      const rg = c.createRadialGradient(lx, 20, 2, lx, 34, 48);
+      rg.addColorStop(0, "#fffbe8");
+      rg.addColorStop(0.45, "rgba(255,220,145,0.75)");
+      rg.addColorStop(1, "rgba(255,180,80,0)");
+      c.fillStyle = rg;
+      c.fillRect(lx - 48, 0, 96, h);
+    }
+    c.fillStyle = "#141820";
+    for (let x = 0; x <= w; x += w / 4) c.fillRect(x - 2, 0, 4, h);
+    c.fillRect(0, 0, w, 4); c.fillRect(0, h - 4, w, 4);
+  }, 1, 1);
+
+  const hedge = makeTex(128, 128, (c, w, h) => {
+    c.fillStyle = "#266134";
+    c.fillRect(0, 0, w, h);
+    for (let i = 0; i < 1200; i++) {
+      const x = hashInt(i, 251) % w, y = hashInt(i, 257) % h, v = hashInt(i, 263) % 3;
+      c.fillStyle = v === 0 ? "#1d4f29" : v === 1 ? "#337c42" : "#449450";
+      c.fillRect(x, y, 3, 3);
+    }
+  }, 2, 2);
+
+  return {
+    grass, asphalt, cobble, plaza, sidewalk, brick, siding, stucco, cedar, shingles, stone,
+    winDay, winEmissive, glow, sand, water,
+    marble, marbleFloor, goldBrush, poolTile, limestone,
+    archWinDay, archWinEmissive, curtainGlassDay, curtainGlassEmissive, hedge
+  };
 })();
 
 // ---------- Three.js Scene, Adaptive Renderer & Lighting ----------
@@ -381,6 +604,101 @@ wrap.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 scene.fog = new THREE.FogExp2(0x8ec5ea, 0.00105);
+
+// Procedural Glossy Sky/Horizon Environment Maps (PMREMGenerator) so metallic
+// cars, brushed gold, polished chrome, marble, and glass genuinely reflect!
+const { dayEnvTex, nightEnvTex } = (() => {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  pmrem.compileEquirectangularShader();
+
+  function bakeEnv(isNight) {
+    const envScene = new THREE.Scene();
+    const temps = [];
+    const domeGeo = new THREE.SphereGeometry(60, 28, 18);
+    const domeMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      uniforms: {
+        uTop: { value: isNight ? new THREE.Color().setRGB(0.06, 0.11, 0.26) : new THREE.Color().setRGB(0.42, 0.78, 1.38) },
+        uMid: { value: isNight ? new THREE.Color().setRGB(0.16, 0.24, 0.48) : new THREE.Color().setRGB(0.84, 1.18, 1.62) },
+        uHor: { value: isNight ? new THREE.Color().setRGB(0.92, 0.60, 0.30) : new THREE.Color().setRGB(1.62, 1.68, 1.78) },
+        uGnd: { value: isNight ? new THREE.Color().setRGB(0.10, 0.12, 0.16) : new THREE.Color().setRGB(0.40, 0.46, 0.38) }
+      },
+      vertexShader: `
+        varying vec3 vDir;
+        void main() {
+          vDir = normalize(position);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uTop;
+        uniform vec3 uMid;
+        uniform vec3 uHor;
+        uniform vec3 uGnd;
+        varying vec3 vDir;
+        void main() {
+          float y = vDir.y;
+          vec3 col = y >= 0.0
+            ? mix(mix(uHor, uMid, smoothstep(0.0, 0.26, y)), uTop, smoothstep(0.22, 0.85, y))
+            : mix(uHor * 0.72, uGnd, smoothstep(0.0, 0.42, -y));
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `
+    });
+    envScene.add(new THREE.Mesh(domeGeo, domeMat));
+    temps.push(domeGeo, domeMat);
+
+    // Bright HDR solar/lunar highlight disc + soft sky reflection strips for liquid-gloss car/gold gleams
+    const orbGeo = new THREE.SphereGeometry(5.5, 12, 10);
+    const orbMat = new THREE.MeshBasicMaterial({
+      color: isNight
+        ? new THREE.Color().setRGB(3.0, 3.4, 4.4)
+        : new THREE.Color().setRGB(5.8, 5.2, 4.2)
+    });
+    const orb = new THREE.Mesh(orbGeo, orbMat);
+    orb.position.set(22, 26, 18);
+    envScene.add(orb);
+    temps.push(orbGeo, orbMat);
+
+    const panelGeo = new THREE.PlaneGeometry(24, 5.5);
+    const panelSpecs = isNight
+      ? [
+          { pos: [-26, 10, 14], col: [2.6, 1.7, 0.78] },
+          { pos: [26, 9, -16],  col: [2.4, 1.6, 0.80] },
+          { pos: [0, 16, -28],  col: [1.3, 2.0, 2.9] },
+          { pos: [-14, 24, -18], col: [1.8, 2.1, 2.6] }
+        ]
+      : [
+          { pos: [-28, 16, 12], col: [2.0, 2.15, 2.35] },
+          { pos: [26, 14, -20], col: [2.2, 2.15, 2.0] },
+          { pos: [0, 22, -26],  col: [1.95, 2.1, 2.3] },
+          { pos: [-10, 30, 18], col: [2.4, 2.4, 2.3] }
+        ];
+    temps.push(panelGeo);
+    for (const s of panelSpecs) {
+      const m = new THREE.MeshBasicMaterial({
+        color: new THREE.Color().setRGB(s.col[0], s.col[1], s.col[2]),
+        side: THREE.DoubleSide
+      });
+      const p = new THREE.Mesh(panelGeo, m);
+      p.position.set(s.pos[0], s.pos[1], s.pos[2]);
+      p.lookAt(0, 0, 0);
+      envScene.add(p);
+      temps.push(m);
+    }
+
+    const rt = pmrem.fromScene(envScene, 0.018);
+    for (const res of temps) res.dispose();
+    return rt.texture;
+  }
+
+  const dayTex = bakeEnv(false);
+  const nightTex = bakeEnv(true);
+  pmrem.dispose();
+  return { dayEnvTex: dayTex, nightEnvTex: nightTex };
+})();
+scene.environment = dayEnvTex;
+scene.environmentIntensity = 0.88;
 
 function computeFov(aspect) {
   return aspect < 1 ? Math.min(88, 56 / Math.pow(Math.max(0.42, aspect), 0.48)) : 56;
@@ -621,8 +939,100 @@ const MAT = {
   tire:      new THREE.MeshStandardMaterial({ color: 0x1f2328, roughness: 0.85 }),
   carGlass:  new THREE.MeshStandardMaterial({ color: 0x8ec4e6, roughness: 0.18, metalness: 0.2 }),
   headlight: new THREE.MeshStandardMaterial({ color: 0xfff8dc, emissive: new THREE.Color(0xffe7a8), emissiveIntensity: 0.2, roughness: 0.2 }),
-  taillight: new THREE.MeshStandardMaterial({ color: 0xe63946, emissive: new THREE.Color(0xff2a38), emissiveIntensity: 0.4, roughness: 0.2 })
+  taillight: new THREE.MeshStandardMaterial({ color: 0xe63946, emissive: new THREE.Color(0xff2a38), emissiveIntensity: 0.4, roughness: 0.2 }),
+
+  // Luxury PBR architectural & exotic vehicle materials (shared globally — zero per-house leaks!)
+  marble:       new THREE.MeshStandardMaterial({ map: TEX.marble, color: 0xfefcf8, roughness: 0.22, metalness: 0.08, envMapIntensity: 0.95 }),
+  marbleCream:  new THREE.MeshStandardMaterial({ map: TEX.marble, color: 0xf7efe0, roughness: 0.26, metalness: 0.06, envMapIntensity: 0.9 }),
+  marbleDrive:  new THREE.MeshStandardMaterial({ map: TEX.marbleFloor, color: 0xfbf8f2, roughness: 0.16, metalness: 0.12, envMapIntensity: 1.15 }),
+  limestone:    new THREE.MeshStandardMaterial({ map: TEX.limestone, color: 0xf3eadc, roughness: 0.50, metalness: 0.05 }),
+  gold:         new THREE.MeshStandardMaterial({ map: TEX.goldBrush, color: 0xf6ca5e, roughness: 0.20, metalness: 0.94, envMapIntensity: 1.65 }),
+  goldPolished: new THREE.MeshStandardMaterial({ color: 0xffda70, roughness: 0.11, metalness: 0.97, envMapIntensity: 1.85 }),
+  chrome:       new THREE.MeshStandardMaterial({ color: 0xf0f5fa, roughness: 0.08, metalness: 0.98, envMapIntensity: 1.85 }),
+  darkBronze:   new THREE.MeshStandardMaterial({ color: 0x1d222b, roughness: 0.26, metalness: 0.86, envMapIntensity: 1.4 }),
+  carbonFiber:  new THREE.MeshStandardMaterial({ color: 0x15181f, roughness: 0.36, metalness: 0.48, envMapIntensity: 1.2 }),
+  alloyRim:     new THREE.MeshStandardMaterial({ color: 0x2c323d, roughness: 0.20, metalness: 0.93, envMapIntensity: 1.6 }),
+  brakeCaliper: new THREE.MeshStandardMaterial({ color: 0xffcc18, roughness: 0.22, metalness: 0.42, envMapIntensity: 1.2 }),
+  carCockpit:   new THREE.MeshPhysicalMaterial({ color: 0x09131e, roughness: 0.06, metalness: 0.25, clearcoat: 1.0, clearcoatRoughness: 0.04, envMapIntensity: 1.9 }),
+  leatherCream: new THREE.MeshStandardMaterial({ color: 0xf2e4cc, roughness: 0.65, metalness: 0.04 }),
+  palaceDoor:   new THREE.MeshStandardMaterial({ color: 0x3b2015, roughness: 0.32, metalness: 0.16, envMapIntensity: 1.0 }),
+  palaceWindow: new THREE.MeshStandardMaterial({
+    map: TEX.archWinDay,
+    emissive: new THREE.Color(0xffcc64),
+    emissiveMap: TEX.archWinEmissive,
+    emissiveIntensity: 0.0,
+    roughness: 0.10,
+    metalness: 0.36,
+    envMapIntensity: 1.55
+  }),
+  modernGlass:  new THREE.MeshStandardMaterial({
+    map: TEX.curtainGlassDay,
+    emissive: new THREE.Color(0xffd482),
+    emissiveMap: TEX.curtainGlassEmissive,
+    emissiveIntensity: 0.0,
+    roughness: 0.08,
+    metalness: 0.44,
+    envMapIntensity: 1.75
+  }),
+  poolWater:    new THREE.MeshStandardMaterial({
+    map: TEX.poolTile,
+    color: 0x2de8f2,
+    emissive: new THREE.Color(0x0cc8dc),
+    emissiveIntensity: 0.22,
+    roughness: 0.08,
+    metalness: 0.22,
+    transparent: true,
+    opacity: 0.9,
+    envMapIntensity: 1.55
+  }),
+  poolWall:     new THREE.MeshStandardMaterial({ color: 0xdef5f8, roughness: 0.22, metalness: 0.10, envMapIntensity: 1.1 }),
+  hedge:        new THREE.MeshStandardMaterial({ map: TEX.hedge, color: 0x2e703d, roughness: 0.78 }),
+  loungerFabric:new THREE.MeshStandardMaterial({ color: 0xfcfbf7, roughness: 0.85 }),
+  signPlaqueDark:new THREE.MeshStandardMaterial({ color: 0x0b3a2e, roughness: 0.32, metalness: 0.25, envMapIntensity: 1.1 }),
+  uplightGlow:  new THREE.MeshStandardMaterial({
+    color: 0xfff5d6,
+    emissive: new THREE.Color(0xffcb66),
+    emissiveIntensity: 0.3,
+    roughness: 0.15
+  }),
+  cyanAccent:   new THREE.MeshStandardMaterial({
+    color: 0x70f5ff,
+    emissive: new THREE.Color(0x1ce4ff),
+    emissiveIntensity: 0.4,
+    roughness: 0.18
+  }),
+  ledHeadlight: new THREE.MeshStandardMaterial({
+    color: 0xf8fcff,
+    emissive: new THREE.Color(0xdcf2ff),
+    emissiveIntensity: 0.45,
+    roughness: 0.10
+  }),
+  ledTailbar:   new THREE.MeshStandardMaterial({
+    color: 0xff2233,
+    emissive: new THREE.Color(0xff1426),
+    emissiveIntensity: 0.55,
+    roughness: 0.14
+  }),
+  lamboSignature: new THREE.MeshPhysicalMaterial({
+    color: 0xff6210,
+    metalness: 0.92,
+    roughness: 0.14,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.05,
+    envMapIntensity: 1.85
+  })
 };
+
+const LUXURY_CAR_MATS = [0x1558d8, 0xd81b2c, 0xcad6e4, 0x108056, 0xf2b522, 0x2b3242].map(
+  (hex) => new THREE.MeshPhysicalMaterial({
+    color: hex,
+    metalness: 0.92,
+    roughness: 0.14,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.05,
+    envMapIntensity: 1.8
+  })
+);
 
 const TINTED_WALLS  = [0xf4ebdc, 0xe7eff4, 0xf5e2d6, 0xe5efe2, 0xeee4ef, 0xf7eed8].map((hex) => new THREE.MeshStandardMaterial({ map: TEX.stucco, color: hex, roughness: 0.86 }));
 const TINTED_SIDING = [0xf7f2e8, 0xe4eef4, 0xf4e4da, 0xe2efe4, 0xf6edd4].map((hex) => new THREE.MeshStandardMaterial({ map: TEX.siding, color: hex, roughness: 0.82 }));
@@ -652,6 +1062,144 @@ const PINE_GEO = new THREE.ConeGeometry(0.5, 1, 7);
 const UMBRELLA_GEO = new THREE.ConeGeometry(1, 0.42, 8);
 const SPHERE_GEO = new THREE.SphereGeometry(0.5, 10, 8);
 const CAT_EAR_GEO = new THREE.ConeGeometry(0.16, 0.36, 4);
+
+// Shared Sculpted Luxury Architecture & Supercar Geometries (global — zero per-house leaks!)
+function makeSideExtrude(pts, depth, bevelT, bevelS) {
+  const shape = new THREE.Shape();
+  shape.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) shape.lineTo(pts[i][0], pts[i][1]);
+  shape.closePath();
+  const g = new THREE.ExtrudeGeometry(shape, {
+    depth,
+    bevelEnabled: bevelT > 0,
+    bevelThickness: bevelT,
+    bevelSize: bevelS,
+    bevelSegments: 3
+  });
+  g.translate(0, 0, -depth / 2);
+  g.rotateY(-Math.PI / 2); // +X profile -> +Z forward nose, extruded width -> X
+  g.computeVertexNormals();
+  return g;
+}
+
+const LAMBO_BODY_GEO = (() => {
+  const s = new THREE.Shape();
+  s.moveTo(4.58, 0.46);
+  s.lineTo(4.64, 0.62);
+  s.lineTo(3.45, 1.00);
+  s.lineTo(1.98, 1.26);
+  s.lineTo(-1.45, 1.48);
+  s.lineTo(-3.65, 1.58);
+  s.lineTo(-4.46, 1.42);
+  s.lineTo(-4.52, 0.64);
+  s.lineTo(-4.16, 0.36);
+  s.lineTo(-3.46, 0.36);
+  // Sculpted rear wheel-arch cutout (center z=-2.52, y=0.76, r=0.92)
+  s.absarc(-2.52, 0.76, 0.92, Math.PI * 1.13, -Math.PI * 0.13, true);
+  s.lineTo(1.76, 0.36);
+  // Sculpted front wheel-arch cutout (center z=+2.62, y=0.72, r=0.86)
+  s.absarc(2.62, 0.72, 0.86, Math.PI * 1.13, -Math.PI * 0.13, true);
+  s.lineTo(4.22, 0.36);
+  s.closePath();
+  const g = new THREE.ExtrudeGeometry(s, {
+    depth: 3.52, bevelEnabled: true, bevelThickness: 0.22, bevelSize: 0.14, bevelSegments: 4
+  });
+  g.translate(0, 0, -1.76);
+  g.rotateY(-Math.PI / 2);
+  g.computeVertexNormals();
+  return g;
+})();
+
+const LAMBO_CANOPY_GEO = makeSideExtrude([
+  [2.05, 1.18], [0.45, 2.16], [-0.95, 2.20], [-3.40, 1.50], [-3.40, 1.18]
+], 2.52, 0.26, 0.14);
+
+const COUPE_BODY_GEO = (() => {
+  const s = new THREE.Shape();
+  s.moveTo(4.28, 0.48);
+  s.lineTo(4.36, 0.76);
+  s.lineTo(3.40, 1.14);
+  s.lineTo(1.92, 1.34);
+  s.lineTo(-1.85, 1.44);
+  s.lineTo(-3.95, 1.42);
+  s.lineTo(-4.32, 1.14);
+  s.lineTo(-4.32, 0.56);
+  s.lineTo(-3.95, 0.38);
+  s.lineTo(-3.46, 0.38);
+  s.absarc(-2.52, 0.76, 0.90, Math.PI * 1.13, -Math.PI * 0.13, true);
+  s.lineTo(1.76, 0.38);
+  s.absarc(2.62, 0.72, 0.85, Math.PI * 1.13, -Math.PI * 0.13, true);
+  s.lineTo(3.98, 0.38);
+  s.closePath();
+  const g = new THREE.ExtrudeGeometry(s, {
+    depth: 3.50, bevelEnabled: true, bevelThickness: 0.22, bevelSize: 0.14, bevelSegments: 4
+  });
+  g.translate(0, 0, -1.75);
+  g.rotateY(-Math.PI / 2);
+  g.computeVertexNormals();
+  return g;
+})();
+
+const COUPE_CANOPY_GEO = makeSideExtrude([
+  [1.92, 1.26], [0.46, 2.26], [-1.18, 2.26], [-3.10, 1.40], [-3.10, 1.26]
+], 2.56, 0.24, 0.14);
+
+const CONV_BODY_GEO = (() => {
+  const s = new THREE.Shape();
+  s.moveTo(4.24, 0.46);
+  s.lineTo(4.34, 0.74);
+  s.lineTo(3.32, 1.12);
+  s.lineTo(1.74, 1.28);
+  s.lineTo(1.42, 1.12);
+  s.lineTo(-1.42, 1.12);
+  s.lineTo(-1.74, 1.40);
+  s.lineTo(-3.96, 1.40);
+  s.lineTo(-4.28, 1.10);
+  s.lineTo(-4.28, 0.54);
+  s.lineTo(-3.95, 0.38);
+  s.lineTo(-3.46, 0.38);
+  s.absarc(-2.52, 0.76, 0.90, Math.PI * 1.13, -Math.PI * 0.13, true);
+  s.lineTo(1.76, 0.38);
+  s.absarc(2.62, 0.72, 0.85, Math.PI * 1.13, -Math.PI * 0.13, true);
+  s.lineTo(3.95, 0.38);
+  s.closePath();
+  const g = new THREE.ExtrudeGeometry(s, {
+    depth: 3.50, bevelEnabled: true, bevelThickness: 0.22, bevelSize: 0.14, bevelSegments: 4
+  });
+  g.translate(0, 0, -1.75);
+  g.rotateY(-Math.PI / 2);
+  g.computeVertexNormals();
+  return g;
+})();
+
+const DOME_GEO = new THREE.SphereGeometry(0.5, 22, 12, 0, Math.PI * 2, 0, Math.PI * 0.52);
+const FLUTED_COL_GEO = new THREE.CylinderGeometry(0.45, 0.52, 1, 16);
+const TORUS_RING_GEO = new THREE.TorusGeometry(0.5, 0.07, 8, 24);
+const ARCH_GEO = (() => {
+  const s = new THREE.Shape();
+  s.absarc(0, 0, 0.5, 0, Math.PI, false);
+  s.lineTo(-0.5, 0);
+  const g = new THREE.ExtrudeGeometry(s, { depth: 1, bevelEnabled: false });
+  g.translate(0, 0, -0.5);
+  g.computeVertexNormals();
+  return g;
+})();
+const URN_GEO = (() => {
+  const pts = [
+    new THREE.Vector2(0.01, 0.0), new THREE.Vector2(0.42, 0.0), new THREE.Vector2(0.40, 0.16),
+    new THREE.Vector2(0.20, 0.26), new THREE.Vector2(0.24, 0.42), new THREE.Vector2(0.48, 0.74),
+    new THREE.Vector2(0.52, 0.94), new THREE.Vector2(0.44, 1.0), new THREE.Vector2(0.01, 0.96)
+  ];
+  return new THREE.LatheGeometry(pts, 14);
+})();
+const FINIAL_GEO = (() => {
+  const pts = [
+    new THREE.Vector2(0.01, 0.0), new THREE.Vector2(0.42, 0.0), new THREE.Vector2(0.22, 0.18),
+    new THREE.Vector2(0.32, 0.32), new THREE.Vector2(0.14, 0.46), new THREE.Vector2(0.08, 0.72),
+    new THREE.Vector2(0.01, 1.0)
+  ];
+  return new THREE.LatheGeometry(pts, 12);
+})();
 
 function addBox(parent, x, y, z, sx, sy, sz, mat, castShadow = true, rotY = 0) {
   const m = new THREE.Mesh(BOX_GEO, mat);
@@ -989,6 +1537,1012 @@ function addChimneyWithSmoke(parent, x, y, z, h, seed) {
   }
 }
 
+// ---------- Luxury Architectural & Exotic Vehicle Helpers (shared global geos/mats!) ----------
+function addFlutedColumn(parent, x, y, z, diam, height, colMat = MAT.marble, accentMat = MAT.gold) {
+  const g = new THREE.Group();
+  g.position.set(x, y, z);
+  addBox(g, 0, 0.22, 0, diam * 1.48, 0.44, diam * 1.48, colMat);
+  const bRing = new THREE.Mesh(TORUS_RING_GEO, accentMat);
+  bRing.rotation.x = Math.PI / 2;
+  bRing.scale.set(diam * 1.12, diam * 1.12, diam * 0.85);
+  bRing.position.y = 0.48;
+  g.add(bRing);
+
+  const shaftH = Math.max(0.8, height - 1.04);
+  const shaft = new THREE.Mesh(FLUTED_COL_GEO, colMat);
+  shaft.scale.set(diam, shaftH, diam);
+  shaft.position.y = 0.48 + shaftH / 2;
+  shaft.castShadow = true;
+  shaft.receiveShadow = true;
+  g.add(shaft);
+
+  const tRing = new THREE.Mesh(TORUS_RING_GEO, accentMat);
+  tRing.rotation.x = Math.PI / 2;
+  tRing.scale.set(diam * 1.06, diam * 1.06, diam * 0.85);
+  tRing.position.y = height - 0.56;
+  g.add(tRing);
+
+  addBox(g, 0, height - 0.34, 0, diam * 1.44, 0.32, diam * 1.44, accentMat);
+  addBox(g, 0, height - 0.10, 0, diam * 1.62, 0.20, diam * 1.62, colMat);
+  parent.add(g);
+}
+
+function addArchedPalaceWindow(parent, x, y, z, w, h, rotY = 0) {
+  const g = new THREE.Group();
+  g.position.set(x, y, z);
+  g.rotation.y = rotY;
+  // Marble arched outer surround slightly proud of wall
+  const archFrame = new THREE.Mesh(ARCH_GEO, MAT.marble);
+  archFrame.scale.set(w + 0.48, (w + 0.48) * 0.5, 0.14);
+  archFrame.position.set(0, h / 2, 0.07);
+  g.add(archFrame);
+  // Glass pane + semicircular arch crown
+  addBox(g, 0, 0, 0.14, w, h, 0.08, MAT.palaceWindow, false);
+  const archGlass = new THREE.Mesh(ARCH_GEO, MAT.palaceWindow);
+  archGlass.scale.set(w, w * 0.5, 0.08);
+  archGlass.position.set(0, h / 2, 0.14);
+  g.add(archGlass);
+  // Marble side pilasters, sill, and gold keystone & sill highlight
+  addBox(g, -w / 2 - 0.16, 0, 0.14, 0.30, h + 0.12, 0.24, MAT.marble, false);
+  addBox(g,  w / 2 + 0.16, 0, 0.14, 0.30, h + 0.12, 0.24, MAT.marble, false);
+  addBox(g, 0, -h / 2 - 0.18, 0.20, w + 0.72, 0.32, 0.40, MAT.marble, false);
+  addBox(g, 0, -h / 2 - 0.03, 0.24, w + 0.56, 0.10, 0.28, MAT.gold, false);
+  addBox(g, 0,  h / 2 + w * 0.5 + 0.14, 0.18, 0.46, 0.52, 0.26, MAT.goldPolished, false);
+  parent.add(g);
+}
+
+function addGrandPalaceDoor(parent, x, y, z, w, h) {
+  const g = new THREE.Group();
+  g.position.set(x, y, z);
+  g.rotation.y = Math.PI; // face outward toward -Z street
+  // Sculpted marble & gold portal surround
+  addBox(g, 0, h / 2, 0.12, w + 1.1, h + 0.4, 0.36, MAT.marble, false);
+  addBox(g, 0, h / 2, 0.16, w + 0.52, h + 0.14, 0.32, MAT.gold, false);
+  // Double mahogany leaves inlaid with brushed gold panels & handles
+  const leafW = w * 0.5 - 0.08;
+  for (const side of [-1, 1]) {
+    const lx = side * (w * 0.25 + 0.02);
+    addBox(g, lx, h / 2, 0.24, leafW, h, 0.22, MAT.palaceDoor, false);
+    addBox(g, lx, h * 0.68, 0.36, leafW * 0.68, h * 0.36, 0.06, MAT.gold, false);
+    addBox(g, lx, h * 0.68, 0.38, leafW * 0.54, h * 0.28, 0.06, MAT.palaceDoor, false);
+    addBox(g, lx, h * 0.26, 0.36, leafW * 0.68, h * 0.30, 0.06, MAT.gold, false);
+    addBox(g, lx, h * 0.26, 0.38, leafW * 0.54, h * 0.22, 0.06, MAT.palaceDoor, false);
+    addBox(g, side * 0.26, h * 0.46, 0.42, 0.12, 1.35, 0.14, MAT.goldPolished, false);
+  }
+  addBox(g, 0, h / 2, 0.34, 0.12, h, 0.14, MAT.gold, false);
+  // Arched glowing golden fanlight transom
+  const transFrame = new THREE.Mesh(ARCH_GEO, MAT.gold);
+  transFrame.scale.set(w + 0.72, (w + 0.72) * 0.44, 0.28);
+  transFrame.position.set(0, h + 0.12, 0.18);
+  g.add(transFrame);
+  const transGlass = new THREE.Mesh(ARCH_GEO, MAT.palaceWindow);
+  transGlass.scale.set(w + 0.08, (w + 0.08) * 0.40, 0.14);
+  transGlass.position.set(0, h + 0.12, 0.28);
+  g.add(transGlass);
+  // Twin glowing golden wall sconces
+  for (const sx of [-w * 0.68, w * 0.68]) {
+    addBox(g, sx, h * 0.72, 0.36, 0.34, 0.85, 0.34, MAT.gold, false);
+    addSphere(g, sx, h * 0.72, 0.44, 0.42, MAT.uplightGlow, false);
+    const sp = new THREE.Sprite(MAT.lampGlowSprite);
+    sp.position.set(sx, h * 0.72, 0.65);
+    sp.scale.set(3.2, 3.2, 1);
+    g.add(sp);
+  }
+  parent.add(g);
+}
+
+function addBalustrade(parent, x, y, z, length, height = 1.45, rotY = 0, railMat = MAT.gold, postMat = MAT.marble) {
+  const g = new THREE.Group();
+  g.position.set(x, y, z);
+  g.rotation.y = rotY;
+  addBox(g, 0, 0.12, 0, length, 0.24, 0.34, postMat, false);
+  addBox(g, 0, height, 0, length + 0.16, 0.18, 0.36, railMat, false);
+  const count = Math.max(2, Math.floor(length / 1.15));
+  for (let i = 0; i <= count; i++) {
+    const bx = -length / 2 + (i / count) * length;
+    const isEnd = i === 0 || i === count;
+    addBox(g, bx, height * 0.5, 0, isEnd ? 0.34 : 0.16, height - 0.18, isEnd ? 0.34 : 0.16, postMat, false);
+    if (isEnd) addSphere(g, bx, height + 0.22, 0, 0.32, railMat, false);
+  }
+  parent.add(g);
+}
+
+function addTopiaryUrn(parent, x, y, z, scale = 1, kind = "tier") {
+  const g = new THREE.Group();
+  g.position.set(x, y, z);
+  addBox(g, 0, 0.25 * scale, 0, 1.35 * scale, 0.5 * scale, 1.35 * scale, MAT.marble, false);
+  const urn = new THREE.Mesh(URN_GEO, MAT.marble);
+  urn.scale.setScalar(1.35 * scale);
+  urn.position.y = 0.5 * scale;
+  g.add(urn);
+  const rim = new THREE.Mesh(TORUS_RING_GEO, MAT.gold);
+  rim.rotation.x = Math.PI / 2;
+  rim.scale.setScalar(1.35 * scale);
+  rim.position.y = 1.82 * scale;
+  g.add(rim);
+  if (kind === "cone") {
+    const c = new THREE.Mesh(PINE_GEO, MAT.hedge);
+    c.scale.set(1.65 * scale, 3.2 * scale, 1.65 * scale);
+    c.position.y = 3.35 * scale;
+    g.add(c);
+  } else {
+    addCyl(g, 0, 2.55 * scale, 0, 0.24 * scale, 1.6 * scale, MAT.wood, false);
+    addSphere(g, 0, 2.65 * scale, 0, 1.65 * scale, MAT.hedge, false);
+    addSphere(g, 0, 3.95 * scale, 0, 1.12 * scale, MAT.hedge, false);
+  }
+  parent.add(g);
+}
+
+function addUplight(parent, x, y, z, spriteScale = 3.2) {
+  addCyl(parent, x, y + 0.12, z, 0.42, 0.24, MAT.darkBronze, false);
+  addSphere(parent, x, y + 0.26, z, 0.34, MAT.uplightGlow, false);
+  const sp = new THREE.Sprite(MAT.lampGlowSprite);
+  sp.position.set(x, y + 0.9, z);
+  sp.scale.set(spriteScale, spriteScale, 1);
+  parent.add(sp);
+}
+
+function addResortLounger(parent, x, y, z, rotY = 0, frameMat = MAT.gold) {
+  const g = new THREE.Group();
+  g.position.set(x, y, z);
+  g.rotation.y = rotY;
+  addBox(g, 0, 0.36, 0, 1.72, 0.14, 3.85, frameMat, false);
+  for (const [lx, lz] of [[-0.72, -1.6], [0.72, -1.6], [-0.72, 1.6], [0.72, 1.6]]) {
+    addBox(g, lx, 0.18, lz, 0.12, 0.36, 0.12, frameMat, false);
+  }
+  addBox(g, 0, 0.50, 0.48, 1.56, 0.18, 2.55, MAT.loungerFabric, false);
+  const back = addBox(g, 0, 0.88, -1.22, 1.56, 0.18, 1.38, MAT.loungerFabric, false);
+  back.rotation.x = 0.54;
+  addBox(g, 0, 1.18, -1.56, 1.25, 0.22, 0.36, MAT.loungerFabric, false);
+  parent.add(g);
+}
+
+function addLuxurySign(parent, x, y, z, displayName, variant = "gold") {
+  const g = new THREE.Group();
+  g.position.set(x, y, z);
+  const isChrome = variant === "chrome";
+  const isVilla = variant === "villa";
+  const postMat = isChrome ? MAT.chrome : isVilla ? MAT.limestone : MAT.marble;
+  const frameMat = isChrome ? MAT.chrome : isVilla ? MAT.gold : MAT.goldPolished;
+  const boardMat = isChrome ? MAT.darkBronze : isVilla ? MAT.palaceDoor : MAT.signPlaqueDark;
+
+  addBox(g, -3.05, 1.55, 0, 0.46, 3.1, 0.46, postMat);
+  addBox(g,  3.05, 1.55, 0, 0.46, 3.1, 0.46, postMat);
+  addBox(g, -3.05, 3.18, 0, 0.62, 0.18, 0.62, frameMat, false);
+  addBox(g,  3.05, 3.18, 0, 0.62, 0.18, 0.62, frameMat, false);
+  addBox(g, 0, 2.25, 0, 6.4, 2.05, 0.34, frameMat);
+  addBox(g, 0, 2.25, 0, 6.06, 1.70, 0.42, boardMat, false);
+  if (isChrome) {
+    addBox(g, 0, 3.32, 0, 6.44, 0.10, 0.40, MAT.cyanAccent, false);
+  }
+  const signFace = makeSignPlane(5.9, 1.62, 384, 96, (ctx, w, h) => {
+    fitText(ctx, "@" + displayName, w / 2, h / 2, w * 0.92, h * 0.74, isChrome ? "#e8fbff" : "#fff7dc", 700);
+  });
+  signFace.position.set(0, 2.25, -0.24);
+  signFace.rotation.y = Math.PI;
+  g.add(signFace);
+  parent.add(g);
+}
+
+// Ultra-Shiny Sculpted Metallic Exotic Cars ("supercar" Lamborghini wedge, "coupe", "convertible")
+function addLuxuryCar(parent, x, y, z, rotY, paintMat, variant = "supercar") {
+  const car = new THREE.Group();
+  car.position.set(x, y, z);
+  car.rotation.y = rotY;
+
+  const isSuper = variant === "supercar";
+  const isConv = variant === "convertible";
+
+  // 4 Wide Dark Metallic Alloy Wheels with Spokes & Bright Yellow/Gold Brake Calipers
+  // Tucked cleanly inside the sculpted curved wheel-arch cutouts!
+  const wheelSpecs = [
+    { wx: -1.78, wz:  2.62, rad: 0.72, w: 0.58, front: true },
+    { wx:  1.78, wz:  2.62, rad: 0.72, w: 0.58, front: true },
+    { wx: -1.80, wz: -2.52, rad: 0.78, w: 0.66, front: false },
+    { wx:  1.80, wz: -2.52, rad: 0.78, w: 0.66, front: false }
+  ];
+  for (const wh of wheelSpecs) {
+    const side = Math.sign(wh.wx);
+    const wg = new THREE.Group();
+    wg.position.set(wh.wx, wh.rad, wh.wz);
+
+    // Dark recessed wheel-well backing liner
+    const liner = new THREE.Mesh(CYL_GEO, MAT.carbonFiber);
+    liner.rotation.z = Math.PI / 2;
+    liner.scale.set(wh.rad * 2.04, 0.16, wh.rad * 2.04);
+    liner.position.x = -side * (wh.w * 0.48);
+    wg.add(liner);
+
+    // Wide rubber tire
+    const tire = new THREE.Mesh(CYL_GEO, MAT.tire);
+    tire.rotation.z = Math.PI / 2;
+    tire.scale.set(wh.rad * 2.0, wh.w, wh.rad * 2.0);
+    tire.castShadow = true;
+    wg.add(tire);
+
+    // Deep dark gunmetal alloy rim barrel
+    const rim = new THREE.Mesh(CYL_GEO, MAT.alloyRim);
+    rim.rotation.z = Math.PI / 2;
+    rim.scale.set(wh.rad * 1.46, wh.w + 0.04, wh.rad * 1.46);
+    wg.add(rim);
+
+    // Metallic brake rotor + bright yellow/gold brake caliper
+    const rotor = new THREE.Mesh(CYL_GEO, MAT.chrome);
+    rotor.rotation.z = Math.PI / 2;
+    rotor.scale.set(wh.rad * 1.06, wh.w * 0.54, wh.rad * 1.06);
+    rotor.position.x = side * (wh.w * 0.16);
+    wg.add(rotor);
+
+    addBox(wg, side * (wh.w * 0.34), wh.rad * 0.22, wh.front ? -wh.rad * 0.34 : wh.rad * 0.34,
+      0.16, wh.rad * 0.58, wh.rad * 0.36, MAT.brakeCaliper, false);
+
+    // 5 Metallic Alloy Rim Spokes + Gold Center Cap
+    for (let s = 0; s < 5; s++) {
+      const ang = (s / 5) * Math.PI * 2;
+      const sp = new THREE.Mesh(BOX_GEO, MAT.alloyRim);
+      sp.scale.set(0.08, wh.rad * 1.34, 0.11);
+      sp.position.set(side * (wh.w * 0.49), 0, 0);
+      sp.rotation.x = ang;
+      wg.add(sp);
+    }
+    const cap = new THREE.Mesh(CYL_GEO, MAT.goldPolished);
+    cap.rotation.z = Math.PI / 2;
+    cap.scale.set(wh.rad * 0.34, 0.12, wh.rad * 0.34);
+    cap.position.x = side * (wh.w * 0.50);
+    wg.add(cap);
+
+    car.add(wg);
+  }
+
+  // Seamless Sculpted Aerodynamic Fuselage with Built-in Wheel Arch Cutouts
+  const bodyGeo = isSuper ? LAMBO_BODY_GEO : isConv ? CONV_BODY_GEO : COUPE_BODY_GEO;
+  const body = new THREE.Mesh(bodyGeo, paintMat);
+  body.castShadow = true;
+  body.receiveShadow = true;
+  car.add(body);
+
+  // Dark inner chassis floor under wheel wells + Carbon-Fiber Aero Skirts, Side Air Intakes & Mirrors
+  addBox(car, 0, 0.66, 0, 2.90, 0.58, 7.6, MAT.carbonFiber, false);
+  for (const side of [-1, 1]) {
+    // Low carbon-fiber aerodynamic side rocker skirt between wheels
+    addBox(car, side * 1.98, 0.34, 0.08, 0.22, 0.14, 3.15, MAT.carbonFiber, false);
+
+    // Dramatic Lamborghini angled carbon-fiber side air intake ahead of rear wheel
+    const scoop = addBox(car, side * 1.97, 0.96, -0.96, 0.16, 0.58, 1.24, MAT.carbonFiber, false);
+    scoop.rotation.y = side * 0.08;
+    addBox(car, side * 2.05, 0.96, -0.92, 0.06, 0.10, 1.06, isSuper ? paintMat : MAT.chrome, false);
+
+    // Aerodynamic side wing mirror on slim carbon stalk
+    addBox(car, side * 1.96, 1.38, 1.18, 0.42, 0.08, 0.14, MAT.carbonFiber, false);
+    addBox(car, side * 2.18, 1.44, 1.12, 0.36, 0.18, 0.32, paintMat, false);
+  }
+
+  // Cockpit / Canopy
+  if (isConv) {
+    // Open-top luxury roadster cockpit: dark floor, twin cream leather seats, chrome roll hoops, raked windshield
+    addBox(car, 0, 0.84, -0.15, 2.38, 0.22, 2.65, MAT.carbonFiber, false);
+    for (const sx of [-0.64, 0.64]) {
+      addBox(car, sx, 1.02, -0.05, 0.88, 0.24, 1.12, MAT.leatherCream, false);
+      const seatBack = addBox(car, sx, 1.48, -0.62, 0.84, 0.96, 0.22, MAT.leatherCream, false);
+      seatBack.rotation.x = -0.24;
+      addBox(car, sx, 1.98, -0.74, 0.48, 0.28, 0.20, MAT.leatherCream, false);
+      const hoop = new THREE.Mesh(TORUS_RING_GEO, MAT.chrome);
+      hoop.scale.set(0.68, 0.72, 0.68);
+      hoop.position.set(sx, 1.84, -1.04);
+      car.add(hoop);
+    }
+    // Steering wheel + dashboard
+    addBox(car, 0, 1.32, 1.10, 2.38, 0.34, 0.62, MAT.carbonFiber, false);
+    const wheelRing = new THREE.Mesh(TORUS_RING_GEO, MAT.darkBronze);
+    wheelRing.scale.set(0.56, 0.56, 0.56);
+    wheelRing.position.set(-0.64, 1.56, 0.76);
+    wheelRing.rotation.x = 0.35;
+    car.add(wheelRing);
+    // Raked chrome-framed smoked windshield
+    const ws = addBox(car, 0, 1.66, 1.34, 2.46, 0.98, 0.08, MAT.carCockpit, false);
+    ws.rotation.x = -0.82;
+    const wsTop = addBox(car, 0, 2.00, 1.00, 2.54, 0.09, 0.11, MAT.chrome, false);
+    wsTop.rotation.x = -0.82;
+    for (const sx of [-1.24, 1.24]) {
+      const pil = addBox(car, sx, 1.66, 1.34, 0.09, 1.00, 0.11, MAT.chrome, false);
+      pil.rotation.x = -0.82;
+    }
+  } else {
+    // Low raked smoked-glass canopy
+    const canopy = new THREE.Mesh(isSuper ? LAMBO_CANOPY_GEO : COUPE_CANOPY_GEO, MAT.carCockpit);
+    canopy.castShadow = true;
+    car.add(canopy);
+    // Painted metallic roof cap & mid-engine louvers on supercar
+    addBox(car, 0, isSuper ? 2.26 : 2.32, isSuper ? -0.35 : -0.38, 1.92, 0.12, 1.48, paintMat, false);
+    if (isSuper) {
+      for (let i = 0; i < 4; i++) {
+        const lv = addBox(car, 0, 1.90 - i * 0.11, -1.72 - i * 0.44, 1.72, 0.08, 0.28, MAT.carbonFiber, false);
+        lv.rotation.x = 0.28;
+      }
+    }
+  }
+
+  // Sharp Front Carbon-Fiber Splitter & Angled Front Intake Dams
+  const noseZ = isSuper ? 4.54 : 4.28;
+  addBox(car, 0, 0.32, noseZ, 3.86, 0.12, 0.72, MAT.carbonFiber, false);
+  addBox(car, 0, 0.58, noseZ - 0.06, 3.44, 0.34, 0.26, MAT.carbonFiber, false);
+  // Sculpted hood crease lines
+  addBox(car, -0.84, 1.12, 2.90, 0.10, 0.08, 2.25, paintMat, false);
+  addBox(car,  0.84, 1.12, 2.90, 0.10, 0.08, 2.25, paintMat, false);
+
+  // Sleek Flush Aerodynamic Headlights hugging the leading wedge nose (zero chunky hood boxes!)
+  for (const side of [-1, 1]) {
+    const hl = new THREE.Group();
+    hl.position.set(side * 1.32, isSuper ? 0.905 : 1.03, isSuper ? 4.24 : 4.00);
+    hl.rotation.x = isSuper ? 0.31 : 0.37;
+    hl.rotation.y = -side * 0.28; // fierce swept-back aerodynamic slant
+    // Slim flush smoked-glass headlamp lens
+    addBox(hl, 0, 0, 0, 0.88, 0.045, 0.34, MAT.carCockpit, false);
+    if (isSuper) {
+      // Razor-thin Lamborghini swept DRL blade + crisp outer Y-fork signature
+      addBox(hl, -side * 0.06, 0.028, 0.04, 0.62, 0.032, 0.048, MAT.ledHeadlight, false);
+      const yTop = addBox(hl, side * 0.24, 0.028, -0.04, 0.26, 0.032, 0.042, MAT.ledHeadlight, false);
+      yTop.rotation.y = side * 0.58;
+      const yBot = addBox(hl, side * 0.26, 0.028,  0.09, 0.24, 0.032, 0.042, MAT.ledHeadlight, false);
+      yBot.rotation.y = -side * 0.42;
+    } else {
+      addBox(hl, 0, 0.028, 0.04, 0.74, 0.034, 0.055, MAT.ledHeadlight, false);
+      addBox(hl, side * 0.26, 0.028, -0.05, 0.20, 0.032, 0.045, MAT.ledHeadlight, false);
+    }
+    const glowSp = new THREE.Sprite(MAT.lampGlowSprite);
+    glowSp.position.set(0, 0.14, 0.28);
+    glowSp.scale.set(2.3, 2.3, 1);
+    hl.add(glowSp);
+    car.add(hl);
+  }
+
+  // Rear Fascia, Glowing Crimson Rear LED Lightbar, Diffuser & Chrome Exhausts
+  const tailZ = isSuper ? -4.56 : -4.34;
+  addBox(car, 0, 0.94, tailZ, 3.62, 0.62, 0.16, MAT.carbonFiber, false);
+  addBox(car, 0, 1.24, tailZ - 0.06, 3.48, 0.12, 0.10, MAT.ledTailbar, false);
+  for (const side of [-1, 1]) {
+    const chv = addBox(car, side * 1.48, 1.16, tailZ - 0.07, 0.46, 0.09, 0.10, MAT.ledTailbar, false);
+    chv.rotation.z = side * 0.42;
+  }
+  // Aggressive carbon rear diffuser with 4 vertical aero fins
+  addBox(car, 0, 0.44, tailZ + 0.04, 3.52, 0.26, 0.54, MAT.carbonFiber, false);
+  for (const fx of [-1.24, -0.50, 0.50, 1.24]) {
+    addBox(car, fx, 0.44, tailZ - 0.12, 0.08, 0.34, 0.46, MAT.carbonFiber, false);
+  }
+  // Quad gleaming chrome exhaust tips
+  for (const ex of [-0.42, -0.14, 0.14, 0.42]) {
+    const pipe = new THREE.Mesh(CYL_GEO, MAT.chrome);
+    pipe.rotation.x = Math.PI / 2;
+    pipe.scale.set(0.22, 0.34, 0.22);
+    pipe.position.set(ex, 0.64, tailZ - 0.10);
+    car.add(pipe);
+  }
+
+  // Rear Wing Spoiler (Pedestal aero wing on supercar, sleek ducktail lip on coupe/convertible)
+  if (isSuper) {
+    for (const sx of [-0.94, 0.94]) {
+      const strut = addBox(car, sx, 1.72, -3.96, 0.11, 0.72, 0.44, MAT.carbonFiber, false);
+      strut.rotation.x = -0.34;
+    }
+    addBox(car, 0, 2.04, -4.16, 4.18, 0.10, 0.68, MAT.carbonFiber, true);
+    addBox(car, 0, 2.09, -4.34, 4.12, 0.05, 0.14, paintMat, false);
+    for (const sx of [-2.08, 2.08]) {
+      const ep = addBox(car, sx, 2.02, -4.16, 0.08, 0.42, 0.78, MAT.carbonFiber, false);
+      ep.rotation.x = -0.14;
+    }
+  } else {
+    addBox(car, 0, 1.46, tailZ + 0.16, 3.26, 0.12, 0.34, MAT.carbonFiber, false);
+  }
+
+  parent.add(car);
+  return car;
+}
+
+// ---------- Bespoke Signature Estate (Grand White-Marble & Brushed-Gold Palace + Supercar) ----------
+function buildSignaturePalace(house, row) {
+  const lightAnchors = [];
+
+  // 1. Polished White-Marble & Gold Perimeter Estate Wall + Wide Open Golden Entrance Gates
+  const wallH = 1.05;
+  addBox(house, -19.2, wallH / 2, 0, 0.65, wallH, 38.4, MAT.marble, false);
+  addBox(house,  19.2, wallH / 2, 0, 0.65, wallH, 38.4, MAT.marble, false);
+  addBox(house, 0, wallH / 2, 19.2, 38.4, wallH, 0.65, MAT.marble, false);
+  addBox(house, -15.4, wallH / 2, -19.2, 7.6, wallH, 0.65, MAT.marble, false);
+  addBox(house,  15.4, wallH / 2, -19.2, 7.6, wallH, 0.65, MAT.marble, false);
+  // Gold coping & side estate railings (keep front wing low & clean so pool, supercar & sign shine unobstructed!)
+  addBox(house, -19.2, wallH + 0.08, 0, 0.78, 0.14, 38.6, MAT.gold, false);
+  addBox(house,  19.2, wallH + 0.08, 0, 0.78, 0.14, 38.6, MAT.gold, false);
+  addBox(house, 0, wallH + 0.08, 19.2, 38.6, 0.14, 0.78, MAT.gold, false);
+  addBox(house, -15.4, wallH + 0.08, -19.2, 7.8, 0.14, 0.78, MAT.gold, false);
+  addBox(house,  15.4, wallH + 0.08, -19.2, 7.8, 0.14, 0.78, MAT.gold, false);
+  // Grand Marble Gate Piers flanking a wide 23-unit grand arrival opening with Glowing Golden Pillar Orbs
+  for (const [px, pz, tall] of [[-11.6, -19.1, true], [11.6, -19.1, true], [-19.1, -19.1, false], [19.1, -19.1, false]]) {
+    const ph = tall ? 4.4 : 3.2;
+    addBox(house, px, ph / 2, pz, 1.55, ph, 1.55, MAT.marble);
+    addBox(house, px, 0.32, pz, 1.82, 0.64, 1.82, MAT.marbleCream, false);
+    addBox(house, px, ph + 0.14, pz, 1.85, 0.26, 1.85, MAT.gold);
+    addCyl(house, px, ph + 0.40, pz, 0.54, 0.32, MAT.goldPolished, false);
+    addSphere(house, px, ph + 0.92, pz, 0.92, MAT.uplightGlow, false);
+    const orbSp = new THREE.Sprite(MAT.lampGlowSprite);
+    orbSp.position.set(px, ph + 0.92, pz);
+    orbSp.scale.set(5.2, 5.2, 1);
+    house.add(orbSp);
+    if (tall) lightAnchors.push(new THREE.Vector3(px, ph + 1.2, pz));
+  }
+  // Open Swung-Inward Golden Estate Gate Leaves (cleanly clear of pool deck, loungers & supercar!)
+  for (const side of [-1, 1]) {
+    const gate = new THREE.Group();
+    gate.position.set(side * 10.8, 0.15, -18.9);
+    gate.rotation.y = side * 1.38; // swung wide open almost straight inward, ending at z = -15.56
+    const gw = 3.4;
+    const gx = -side * (gw / 2);
+    addBox(gate, gx, 0.35, 0, gw, 0.22, 0.18, MAT.gold, false);
+    addBox(gate, gx, 3.45, 0, gw, 0.22, 0.18, MAT.gold, false);
+    addBox(gate, gx, 1.90, 0, gw, 0.14, 0.16, MAT.gold, false);
+    for (let i = 0; i <= 5; i++) {
+      const bx = -side * (0.25 + (i / 5) * (gw - 0.5));
+      addBox(gate, bx, 1.92, 0, 0.11, 3.25, 0.11, MAT.goldPolished, false);
+      addSphere(gate, bx, 3.68, 0, 0.22, MAT.goldPolished, false);
+    }
+    const med = new THREE.Mesh(TORUS_RING_GEO, MAT.goldPolished);
+    med.scale.set(0.95, 0.95, 0.6);
+    med.position.set(gx, 1.9, 0);
+    gate.add(med);
+    house.add(gate);
+  }
+
+  // 2. Polished Inlaid Marble Driveway & Arrival Motor Court
+  addBox(house, 2.4, 0.05, -12.4, 24.8, 0.10, 13.8, MAT.marbleDrive, false);
+  // Gold inlay borders framing the arrival court
+  addBox(house, 2.4, 0.11, -18.6, 23.6, 0.03, 0.22, MAT.gold, false);
+  addBox(house, 14.5, 0.11, -12.4, 0.22, 0.03, 12.6, MAT.gold, false);
+  // Circular marble-and-gold arrival medallion centered before the grand stairs
+  addCyl(house, -0.5, 0.09, -13.8, 6.2, 0.06, MAT.marble, false);
+  const courtRing = new THREE.Mesh(TORUS_RING_GEO, MAT.gold);
+  courtRing.rotation.x = Math.PI / 2;
+  courtRing.scale.set(6.0, 6.0, 1.2);
+  courtRing.position.set(-0.5, 0.12, -13.8);
+  house.add(courtRing);
+
+  // 3. Sleek Metallic Lamborghini-Style Supercar showcased prominently in full unobstructed view!
+  addLuxuryCar(house, 6.4, 0.10, -13.6, Math.PI + 0.56, MAT.lamboSignature, "supercar");
+
+  // 4. Glowing Turquoise Infinity Pool & Resort Loungers (front-left garden terrace, well clear of gate!)
+  addBox(house, -12.8, 0.22, -9.7, 10.2, 0.44, 10.2, MAT.marble, false);
+  addBox(house, -12.8, 0.46, -11.4, 9.0, 0.12, 6.0, MAT.poolWall, false);
+  // Infinity pool basin with glowing turquoise water & shimmering front waterfall edge
+  addBox(house, -12.8, 0.48, -11.4, 8.2, 0.22, 5.2, MAT.poolWater, false);
+  addBox(house, -12.8, 0.30, -14.08, 8.2, 0.48, 0.16, MAT.poolWater, false);
+  // Underwater luminous edge strips along pool interior
+  addBox(house, -12.8, 0.56, -8.82, 8.0, 0.08, 0.10, MAT.cyanAccent, false);
+  addBox(house, -16.85, 0.56, -11.4, 0.10, 0.08, 5.1, MAT.cyanAccent, false);
+  // Twin Resort Sun Loungers + Gold-Trimmed Side Table on the sunlit rear pool terrace facing the pool!
+  addResortLounger(house, -15.2, 0.44, -6.4, Math.PI, MAT.gold);
+  addResortLounger(house, -10.4, 0.44, -6.4, Math.PI, MAT.gold);
+  addCyl(house, -12.8, 0.80, -6.4, 0.90, 0.72, MAT.marble, false);
+  addCyl(house, -12.8, 1.18, -6.4, 0.98, 0.08, MAT.goldPolished, false);
+
+  // 5. Elevated Marble Grand Palace Podium & Sweeping Double Entry Staircase
+  addBox(house, 0, 0.90, 5.2, 31.6, 1.80, 17.6, MAT.marble);
+  addBox(house, 0, 1.82, 5.2, 32.0, 0.18, 18.0, MAT.gold, false);
+  // Solid marble portico foundation under the colossal columns
+  addBox(house, 0, 0.90, -4.6, 14.6, 1.80, 4.4, MAT.marble);
+  addBox(house, 0, 1.82, -4.6, 14.9, 0.16, 4.7, MAT.gold, false);
+  // Sweeping monumental central staircase meeting the portico podium cleanly at z = -6.8
+  for (let s = 0; s < 6; s++) {
+    const sh = 0.30;
+    const sw = 10.6 - s * 0.55;
+    addBox(house, 0, 0.15 + s * sh, -9.9 + s * 0.60, sw, sh, 0.78, MAT.marble);
+    addBox(house, 0, 0.29 + s * sh, -10.26 + s * 0.60, sw + 0.06, 0.05, 0.08, MAT.gold, false);
+  }
+  // Flanking sweeping stair cheeks + golden stair newel lamps
+  for (const side of [-1, 1]) {
+    addBox(house, side * 5.4, 0.95, -8.4, 0.68, 1.9, 3.6, MAT.marble);
+    addBox(house, side * 5.4, 1.96, -8.4, 0.80, 0.16, 3.8, MAT.gold, false);
+    addBox(house, side * 5.7, 1.35, -10.3, 1.02, 2.7, 1.02, MAT.marble);
+    addBox(house, side * 5.7, 2.76, -10.3, 1.16, 0.16, 1.16, MAT.gold, false);
+    addSphere(house, side * 5.7, 3.30, -10.3, 0.78, MAT.uplightGlow, false);
+    const sp = new THREE.Sprite(MAT.lampGlowSprite);
+    sp.position.set(side * 5.7, 3.30, -10.3);
+    sp.scale.set(4.0, 4.0, 1);
+    house.add(sp);
+  }
+
+  // 6. Two-Story Shiny White-Marble & Brushed-Gold Grand Palace Body
+  // First Floor: Central Grand Pavilion + Symmetrical Left & Right Wings
+  addBox(house, 0, 5.3, 4.8, 15.2, 7.0, 15.4, MAT.marble);
+  addBox(house, -11.4, 5.2, 5.8, 8.2, 6.8, 13.0, MAT.marble);
+  addBox(house,  11.4, 5.2, 5.8, 8.2, 6.8, 13.0, MAT.marble);
+  // Corner marble pilasters & brushed-gold mid-frieze belt molding
+  for (const qx of [-15.4, -7.4, 7.4, 15.4]) {
+    addBox(house, qx, 5.3, -0.7, 0.72, 7.0, 0.72, MAT.marbleCream);
+    addBox(house, qx, 11.9, 0.0, 0.68, 5.8, 0.68, MAT.marbleCream);
+  }
+  addBox(house, 0, 8.85, 5.0, 31.8, 0.42, 16.4, MAT.marble);
+  addBox(house, 0, 9.10, 5.0, 32.1, 0.16, 16.7, MAT.gold, false);
+
+  // Second Floor (stepped gently inward to create a grand wrap-around balcony)
+  addBox(house, 0, 11.9, 5.2, 14.4, 5.8, 14.2, MAT.marble);
+  addBox(house, -10.8, 11.8, 6.2, 7.8, 5.6, 11.6, MAT.marble);
+  addBox(house,  10.8, 11.8, 6.2, 7.8, 5.6, 11.6, MAT.marble);
+
+  // Upper Wrap-Around Balustrade Balcony (front left, front right, center loggia & sides!)
+  addBox(house, 0, 9.00, -3.0, 13.8, 0.34, 2.4, MAT.marble);
+  addBalustrade(house, -11.2, 9.18, -0.65, 8.0, 1.45, 0, MAT.gold, MAT.marble);
+  addBalustrade(house,  11.2, 9.18, -0.65, 8.0, 1.45, 0, MAT.gold, MAT.marble);
+  addBalustrade(house, 0, 9.18, -4.05, 11.2, 1.45, 0, MAT.gold, MAT.marble);
+  addBalustrade(house, -15.4, 9.18, 5.6, 12.4, 1.45, Math.PI / 2, MAT.gold, MAT.marble);
+  addBalustrade(house,  15.4, 9.18, 5.6, 12.4, 1.45, Math.PI / 2, MAT.gold, MAT.marble);
+
+  // Grand Classical Entablature Cornice & Rooftop Parapet Balustrade
+  addBox(house, 0, 14.95, 5.4, 30.8, 0.62, 15.2, MAT.marble);
+  addBox(house, 0, 15.32, 5.4, 31.3, 0.22, 15.6, MAT.goldPolished, false);
+  addBalustrade(house, -10.8, 15.44, -0.1, 7.6, 1.20, 0, MAT.gold, MAT.marble);
+  addBalustrade(house,  10.8, 15.44, -0.1, 7.6, 1.20, 0, MAT.gold, MAT.marble);
+
+  // 7. Grand Two-Story Classical Pediment Portico with 4 Fluted Marble Columns
+  for (const cx of [-5.8, -2.2, 2.2, 5.8]) {
+    addFlutedColumn(house, cx, 1.88, -5.8, 1.12, 12.84, MAT.marble, MAT.gold);
+    addUplight(house, cx, 1.90, -6.52, 3.6);
+  }
+  lightAnchors.push(new THREE.Vector3(0, 10.5, -5.8));
+
+  // Portico Entablature & Triangular Classical Pediment with Gold Raking Cornices
+  addBox(house, 0, 15.15, -4.6, 14.6, 0.92, 4.6, MAT.marble);
+  addBox(house, 0, 14.72, -4.6, 14.8, 0.18, 4.8, MAT.gold, false);
+  addBox(house, 0, 15.64, -4.6, 15.0, 0.20, 5.0, MAT.goldPolished, false);
+  const ped = new THREE.Mesh(GABLE_GEO, MAT.marble);
+  ped.scale.set(14.8, 3.3, 4.6);
+  ped.position.set(0, 15.72, -4.6);
+  ped.castShadow = true;
+  house.add(ped);
+  // Gleaming brushed-gold raking pediment slopes + central golden sunburst crest
+  const slopeLen = Math.hypot(7.6, 3.35);
+  const slopeAng = Math.atan2(3.35, 7.6);
+  for (const side of [-1, 1]) {
+    const rake = addBox(house, side * 3.8, 17.42, -4.6, slopeLen, 0.28, 5.0, MAT.goldPolished, false);
+    rake.rotation.z = -side * slopeAng;
+  }
+  const crest = new THREE.Mesh(TORUS_RING_GEO, MAT.goldPolished);
+  crest.scale.set(1.65, 1.65, 0.8);
+  crest.position.set(0, 17.05, -6.96);
+  house.add(crest);
+  addSphere(house, 0, 17.05, -6.96, 0.65, MAT.goldPolished, false);
+
+  // 8. Grand Double Gold-Inlaid Doors & Arched Panoramic Mullioned Windows
+  addGrandPalaceDoor(house, 0, 1.82, -2.92, 4.4, 5.8);
+  // Ground floor arched windows (wings + portico flanks + sides)
+  addArchedPalaceWindow(house, -11.4, 4.9, -0.72, 3.4, 4.2, Math.PI);
+  addArchedPalaceWindow(house,  11.4, 4.9, -0.72, 3.4, 4.2, Math.PI);
+  addArchedPalaceWindow(house, -5.0,  4.9, -2.92, 2.3, 3.9, Math.PI);
+  addArchedPalaceWindow(house,  5.0,  4.9, -2.92, 2.3, 3.9, Math.PI);
+  addArchedPalaceWindow(house, -15.52, 4.9, 5.8, 3.4, 4.0, -Math.PI / 2);
+  addArchedPalaceWindow(house,  15.52, 4.9, 5.8, 3.4, 4.0,  Math.PI / 2);
+  // Upper floor panoramic arched windows with warm chandelier glow at night
+  addArchedPalaceWindow(house, 0, 11.7, -1.92, 3.6, 3.8, Math.PI);
+  addArchedPalaceWindow(house, -4.8, 11.7, -1.92, 2.2, 3.5, Math.PI);
+  addArchedPalaceWindow(house,  4.8, 11.7, -1.92, 2.2, 3.5, Math.PI);
+  addArchedPalaceWindow(house, -10.8, 11.6, 0.38, 3.2, 3.6, Math.PI);
+  addArchedPalaceWindow(house,  10.8, 11.6, 0.38, 3.2, 3.6, Math.PI);
+  addArchedPalaceWindow(house, -14.72, 11.6, 6.2, 3.0, 3.5, -Math.PI / 2);
+  addArchedPalaceWindow(house,  14.72, 11.6, 6.2, 3.0, 3.5,  Math.PI / 2);
+
+  // 9. Ornate Elevated Domed Cupola with Gleaming Brushed-Gold Dome & Gold Spire Finial
+  const domeZ = 3.2;
+  addCyl(house, 0, 17.5, domeZ, 9.6, 4.4, MAT.marble);
+  const drumRingB = new THREE.Mesh(TORUS_RING_GEO, MAT.gold);
+  drumRingB.rotation.x = Math.PI / 2;
+  drumRingB.scale.set(9.8, 9.8, 1.8);
+  drumRingB.position.set(0, 15.6, domeZ);
+  house.add(drumRingB);
+  const drumRingT = new THREE.Mesh(TORUS_RING_GEO, MAT.goldPolished);
+  drumRingT.rotation.x = Math.PI / 2;
+  drumRingT.scale.set(9.9, 9.9, 1.9);
+  drumRingT.position.set(0, 19.72, domeZ);
+  house.add(drumRingT);
+  // Ring of 8 slender golden colonnettes & clerestory glowing panes around the drum
+  for (let i = 0; i < 8; i++) {
+    const ang = (i / 8) * Math.PI * 2;
+    const rx = Math.cos(ang) * 4.95;
+    const rz = domeZ + Math.sin(ang) * 4.95;
+    addCyl(house, rx, 17.7, rz, 0.38, 3.8, MAT.gold, false);
+    const wAng = ang + Math.PI / 8;
+    addBox(house, Math.cos(wAng) * 4.84, 17.8, domeZ + Math.sin(wAng) * 4.84, 1.25, 2.35, 0.14, MAT.palaceWindow, false, -wAng + Math.PI / 2);
+  }
+  // Gleaming Brushed-Gold Palace Dome rising proudly above the pediment
+  const dome = new THREE.Mesh(DOME_GEO, MAT.gold);
+  dome.scale.set(9.6, 8.6, 9.6);
+  dome.position.set(0, 19.72, domeZ);
+  dome.castShadow = true;
+  house.add(dome);
+  // Miniature Golden Lantern Cupola + Sculpted Gold Spire Finial
+  addCyl(house, 0, 24.45, domeZ, 1.75, 1.35, MAT.marble, false);
+  addCyl(house, 0, 24.45, domeZ, 1.88, 0.78, MAT.uplightGlow, false);
+  const capDome = new THREE.Mesh(DOME_GEO, MAT.goldPolished);
+  capDome.scale.set(2.0, 1.5, 2.0);
+  capDome.position.set(0, 25.05, domeZ);
+  house.add(capDome);
+  const finial = new THREE.Mesh(FINIAL_GEO, MAT.goldPolished);
+  finial.scale.set(0.88, 1.85, 0.88);
+  finial.position.set(0, 25.60, domeZ);
+  house.add(finial);
+
+  // 10. Manicured Sculpted Hedges, Topiaries, Palms & Unobstructed Luxury @name Plaque
+  addBox(house, -17.6, 0.85, -3.5, 1.5, 1.7, 9.6, MAT.hedge, false);
+  addBox(house,  17.6, 0.85, -3.5, 1.5, 1.7, 9.6, MAT.hedge, false);
+  addBox(house, -11.4, 0.65, -2.4, 6.2, 1.3, 1.4, MAT.hedge, false);
+  addBox(house,  11.4, 0.65, -2.4, 6.2, 1.3, 1.4, MAT.hedge, false);
+  addTopiaryUrn(house, -7.8, 0, -4.5, 1.0, "tier");
+  addTopiaryUrn(house,  7.8, 0, -4.5, 1.0, "tier");
+  addTopiaryUrn(house, 15.8, 0, -16.8, 1.05, "cone");
+  addTopiaryUrn(house, -17.6, 0, -16.8, 1.05, "cone");
+  addUplight(house, -11.4, 0.1, -1.6, 3.0);
+  addUplight(house,  11.4, 0.1, -1.6, 3.0);
+  addLushTree(house, -16.4, 0, 15.2, 0.95, "palm");
+  addLushTree(house,  16.4, 0, 15.2, 0.95, "palm");
+
+  // Mounted cleanly above the low front-right terrace wall with zero fence or pier overlap!
+  addLuxurySign(house, -15.4, 0.8, -19.35, row.display_name, "gold");
+
+  return {
+    lightAnchors,
+    avatarPos: [14.2, 0.10, -14.8],
+    petLocal: [-4.4, -14.4],
+    petRadius: 2.6,
+    hitHeight: 28
+  };
+}
+
+// ---------- Style 7: Luxury Villa (Architectural Limestone & Cedar + Plunge Pool + Rooftop Pergola + GT Coupe) ----------
+function buildLuxuryVilla(house, row) {
+  const plot = row.plot_number;
+  const lightAnchors = [];
+
+  // Low modern limestone & warm cedar architectural perimeter wall with wide open driveway
+  addBox(house, -19.2, 0.70, 0, 0.55, 1.4, 38.4, MAT.limestone, false);
+  addBox(house,  19.2, 0.70, 0, 0.55, 1.4, 38.4, MAT.limestone, false);
+  addBox(house, 0, 0.70, 19.2, 38.4, 1.4, 0.55, MAT.limestone, false);
+  addBox(house, -14.6, 0.70, -19.2, 9.2, 1.4, 0.55, MAT.limestone, false);
+  addBox(house,  15.6, 0.70, -19.2, 7.2, 1.4, 0.55, MAT.limestone, false);
+  addBox(house, -14.6, 1.48, -19.2, 9.2, 0.18, 0.62, MAT.cedar, false);
+  addBox(house,  15.6, 1.48, -19.2, 7.2, 0.18, 0.62, MAT.cedar, false);
+  // Warm architectural entrance pillars flanking wide open motor court
+  for (const px of [-9.8, 11.8]) {
+    addBox(house, px, 1.55, -19.1, 1.15, 3.1, 1.15, MAT.limestone);
+    addBox(house, px, 3.16, -19.1, 1.25, 0.16, 1.25, MAT.darkBronze, false);
+    addBox(house, px, 2.20, -19.72, 0.26, 1.05, 0.14, MAT.uplightGlow, false);
+    const sp = new THREE.Sprite(MAT.lampGlowSprite);
+    sp.position.set(px, 2.20, -19.95);
+    sp.scale.set(3.6, 3.6, 1);
+    house.add(sp);
+    lightAnchors.push(new THREE.Vector3(px, 3.1, -19.1));
+  }
+
+  // Architectural stone-slab driveway + glowing bollard path
+  addBox(house, 4.5, 0.05, -11.8, 19.6, 0.10, 14.4, MAT.marbleDrive, false);
+  for (const bz of [-16.6, -12.6, -8.6]) {
+    addBox(house, -4.6, 0.65, bz, 0.34, 1.3, 0.34, MAT.darkBronze, false);
+    addBox(house, -4.6, 1.12, bz, 0.38, 0.24, 0.38, MAT.uplightGlow, false);
+  }
+
+  // Glossy Metallic Sports Coupe showcased cleanly in the open driveway
+  const carPaint = hashPick(plot, 91, LUXURY_CAR_MATS);
+  addLuxuryCar(house, 6.4, 0.10, -12.4, Math.PI + 0.56, carPaint, "coupe");
+
+  // Sunken Turquoise Plunge Pool + Resort Lounger (front-left terrace)
+  addBox(house, -12.2, 0.20, -10.8, 10.6, 0.40, 10.0, MAT.limestone, false);
+  addBox(house, -12.2, 0.42, -9.8, 8.8, 0.18, 6.8, MAT.poolWall, false);
+  addBox(house, -12.2, 0.46, -9.8, 8.0, 0.20, 6.0, MAT.poolWater, false);
+  addBox(house, -12.2, 0.54, -6.82, 7.8, 0.08, 0.08, MAT.cyanAccent, false);
+  addResortLounger(house, -12.2, 0.40, -14.6, Math.PI / 2, MAT.darkBronze);
+
+  // Main Two-Story Limestone & Warm Cedar Designer Villa
+  addBox(house, 0, 0.55, 5.4, 28.4, 1.1, 15.6, MAT.limestone);
+  // Ground floor: limestone living salon + warm cedar right pavilion
+  addBox(house, -3.0, 4.6, 5.4, 20.4, 7.2, 13.4, MAT.limestone);
+  addBox(house, 10.4, 4.8, 6.0, 7.4, 7.6, 12.0, MAT.cedar);
+  // Panoramic floor-to-ceiling living room curtain glass + dark bronze surround
+  addBox(house, -5.2, 4.6, -1.36, 11.4, 5.6, 0.14, MAT.modernGlass, false);
+  addBox(house, -5.2, 7.46, -1.42, 11.8, 0.26, 0.34, MAT.darkBronze, false);
+  addBox(house, -5.2, 1.74, -1.42, 11.8, 0.26, 0.34, MAT.darkBronze, false);
+  // Architectural cedar pivot entry door
+  addBox(house, 3.2, 4.1, -1.36, 3.6, 6.0, 0.32, MAT.darkBronze, false);
+  addBox(house, 3.2, 4.1, -1.44, 3.0, 5.6, 0.22, MAT.cedar, false);
+  addBox(house, 4.3, 4.0, -1.58, 0.12, 2.2, 0.14, MAT.goldPolished, false);
+  addUplight(house, 5.8, 1.1, -1.6, 3.2);
+  addUplight(house, -11.6, 1.1, -1.6, 3.2);
+  lightAnchors.push(new THREE.Vector3(1.0, 6.2, -2.5));
+
+  // Dramatic Cantilevered Second Story + Cedar Soffit + Glass Balcony Rail
+  addBox(house, 0.6, 8.55, 4.4, 27.6, 0.68, 15.2, MAT.cedar);
+  addBox(house, 1.8, 11.8, 5.6, 22.8, 6.0, 12.6, MAT.marble);
+  addBox(house, 1.8, 15.05, 5.2, 24.4, 0.56, 14.0, MAT.limestone);
+  addBox(house, 1.8, 11.8, -0.76, 17.6, 4.4, 0.14, MAT.modernGlass, false);
+  addBox(house, -13.25, 4.6, 5.4, 0.14, 5.2, 8.4, MAT.modernGlass, false);
+  addBox(house, 13.26, 11.8, 5.6, 0.14, 4.2, 7.8, MAT.modernGlass, false);
+  // Glass front terrace railing
+  addBox(house, -5.6, 9.85, -3.05, 14.8, 1.85, 0.14, MAT.glassRail, false);
+  addBox(house, -5.6, 10.82, -3.05, 14.9, 0.12, 0.22, MAT.darkBronze, false);
+
+  // Rooftop Pergola Lounge Terrace (y = 15.33 to 19.2)
+  addBox(house, -1.5, 15.38, 4.8, 14.8, 0.16, 10.4, MAT.cedar, false);
+  addBox(house, -1.5, 16.25, -0.25, 14.8, 1.55, 0.12, MAT.glassRail, false);
+  addBox(house, -1.5, 17.05, -0.25, 14.9, 0.12, 0.20, MAT.darkBronze, false);
+  // Dark bronze pergola columns + slatted warm cedar roof rafters
+  for (const [px, pz] of [[-8.2, 0.6], [5.2, 0.6], [-8.2, 9.2], [5.2, 9.2]]) {
+    addBox(house, px, 17.35, pz, 0.42, 3.9, 0.42, MAT.darkBronze);
+  }
+  addBox(house, -1.5, 19.35, 0.6, 14.2, 0.32, 0.38, MAT.darkBronze);
+  addBox(house, -1.5, 19.35, 9.2, 14.2, 0.32, 0.38, MAT.darkBronze);
+  for (let rx = -7.8; rx <= 4.8; rx += 1.4) {
+    addBox(house, rx, 19.62, 4.9, 0.28, 0.26, 9.6, MAT.cedar, false);
+  }
+  // Rooftop L-lounge sofa + warm glowing pendant orbs
+  addBox(house, -3.5, 15.85, 6.6, 6.4, 0.85, 2.0, MAT.loungerFabric, false);
+  addBox(house, -6.2, 15.85, 4.4, 2.0, 0.85, 4.4, MAT.loungerFabric, false);
+  addBox(house, -2.5, 15.72, 3.6, 2.8, 0.52, 1.8, MAT.marble, false);
+  for (const lx of [-4.5, -1.5, 1.5]) {
+    addSphere(house, lx, 18.95, 4.9, 0.46, MAT.uplightGlow, false);
+  }
+
+  // Manicured Hedges, Palms & Villa Sign
+  addBox(house, -17.6, 0.72, -3.2, 1.4, 1.44, 8.8, MAT.hedge, false);
+  addBox(house,  17.6, 0.72, -3.2, 1.4, 1.44, 8.8, MAT.hedge, false);
+  addFlowerbed(house, 15.4, 0, -16.6, 4.8, 2.0, plot * 19);
+  addLushTree(house, -16.2, 0, 14.5, 1.0, "palm");
+  addLushTree(house,  16.2, 0, 14.5, 0.9, "oak");
+  addLuxurySign(house, -14.8, 0.5, -19.35, row.display_name, "villa");
+
+  return {
+    lightAnchors,
+    avatarPos: [13.8, 0.10, -14.8],
+    petLocal: [-3.2, -13.5],
+    petRadius: 3.2,
+    hitHeight: 22
+  };
+}
+
+// ---------- Style 8: Glass Penthouse (Cantilevered Glass & Chrome + Cyan Trim + Reflection Pool + Convertible) ----------
+function buildGlassPenthouse(house, row) {
+  const plot = row.plot_number;
+  const lightAnchors = [];
+
+  // Sleek Dark-Bronze & Mirror-Chrome Architectural Perimeter + Wide Open Showcase Front
+  addBox(house, -19.2, 0.65, 0, 0.46, 1.3, 38.4, MAT.darkBronze, false);
+  addBox(house,  19.2, 0.65, 0, 0.46, 1.3, 38.4, MAT.darkBronze, false);
+  addBox(house, 0, 0.65, 19.2, 38.4, 1.3, 0.46, MAT.darkBronze, false);
+  addBox(house, -14.8, 0.65, -19.2, 8.8, 1.3, 0.46, MAT.darkBronze, false);
+  addBox(house,  15.6, 0.65, -19.2, 7.2, 1.3, 0.46, MAT.darkBronze, false);
+  addBox(house, -14.8, 1.36, -19.2, 8.8, 0.12, 0.52, MAT.chrome, false);
+  addBox(house,  15.6, 1.36, -19.2, 7.2, 0.12, 0.52, MAT.chrome, false);
+  for (const px of [-10.2, 11.8]) {
+    addBox(house, px, 1.65, -19.1, 0.96, 3.3, 0.96, MAT.darkBronze);
+    addBox(house, px, 3.36, -19.1, 1.08, 0.14, 1.08, MAT.chrome, false);
+    addBox(house, px, 1.75, -19.64, 0.16, 2.7, 0.12, MAT.cyanAccent, false);
+    const sp = new THREE.Sprite(MAT.lampGlowSprite);
+    sp.position.set(px, 3.3, -19.1);
+    sp.scale.set(3.4, 3.4, 1);
+    house.add(sp);
+    lightAnchors.push(new THREE.Vector3(px, 3.3, -19.1));
+  }
+
+  // Polished Slate & Chrome Driveway
+  addBox(house, 4.6, 0.05, -11.8, 19.6, 0.10, 14.4, MAT.marbleDrive, false);
+  addBox(house, 4.6, 0.11, -18.5, 18.8, 0.03, 0.16, MAT.chrome, false);
+
+  // Sleek Glossy Metallic Open-Top Convertible Showcased Out Front
+  const carPaint = hashPick(plot, 97, LUXURY_CAR_MATS);
+  addLuxuryCar(house, 6.2, 0.10, -12.6, Math.PI + 0.58, carPaint, "convertible");
+
+  // Architectural Mirror Reflection Pool with Floating White-Marble Stepping Stones
+  addBox(house, -11.6, 0.18, -10.8, 11.4, 0.36, 10.2, MAT.darkBronze, false);
+  addBox(house, -11.6, 0.38, -10.8, 10.6, 0.18, 9.4, MAT.poolWater, false);
+  // Glowing cyan perimeter LED waterline
+  addBox(house, -11.6, 0.46, -15.46, 10.5, 0.08, 0.08, MAT.cyanAccent, false);
+  addBox(house, -11.6, 0.46, -6.14,  10.5, 0.08, 0.08, MAT.cyanAccent, false);
+  // Floating architectural stepping slabs across the reflection pool & steps onto podium
+  for (let i = 0; i < 4; i++) {
+    addBox(house, -8.2 + i * 1.4, 0.46, -14.2 + i * 2.5, 2.6, 0.12, 1.4, MAT.marble, false);
+  }
+  addBox(house, 0, 0.25, -4.2, 4.4, 0.50, 1.4, MAT.darkBronze, false);
+  addBox(house, 0, 0.55, -3.1, 4.4, 0.55, 1.4, MAT.darkBronze, false);
+
+  // Multi-Level Glass & Chrome Penthouse Villa
+  // Raised Dark-Chrome Podium
+  addBox(house, 0, 0.60, 5.4, 28.4, 1.2, 15.8, MAT.darkBronze);
+  addBox(house, 0, 1.24, 5.4, 28.8, 0.12, 16.2, MAT.chrome, false);
+
+  // Level 1: Shimmering Panoramic Glass Salon framed in Mirror Chrome + Glowing Cyan Accent
+  addBox(house, 0, 4.85, 5.4, 22.8, 7.1, 13.4, MAT.modernGlass);
+  addBox(house, 0, 8.65, 5.0, 26.8, 0.56, 15.2, MAT.chrome);
+  addBox(house, 0, 8.68, -2.68, 27.0, 0.22, 0.18, MAT.cyanAccent, false);
+  // Structural Chrome Perimeter Columns around Level 1
+  for (const cx of [-11.6, -3.8, 3.8, 11.6]) {
+    addBox(house, cx, 4.85, -1.42, 0.46, 7.2, 0.46, MAT.chrome);
+    addBox(house, cx, 4.85, 12.2,  0.46, 7.2, 0.46, MAT.chrome);
+  }
+  // Pivot Glass & Chrome Entry Portal
+  addBox(house, 0, 4.35, -1.48, 3.8, 6.2, 0.24, MAT.chrome, false);
+  addBox(house, 0, 4.35, -1.54, 3.3, 5.8, 0.16, MAT.carCockpit, false);
+  addBox(house, 1.2, 4.2, -1.66, 0.12, 2.4, 0.14, MAT.chrome, false);
+  addUplight(house, -3.8, 1.26, -1.9, 3.0);
+  addUplight(house,  3.8, 1.26, -1.9, 3.0);
+  lightAnchors.push(new THREE.Vector3(0, 7.5, -2.6));
+
+  // Level 2: Dramatic Cantilevered Upper Glass Box + Sky Deck + Glowing Cyan Fascia Strip
+  addBox(house, -3.2, 12.0, 4.4, 19.2, 6.1, 12.4, MAT.modernGlass);
+  addBox(house, -3.2, 15.30, 4.0, 21.2, 0.52, 14.0, MAT.chrome);
+  addBox(house, -3.2, 15.32, -3.08, 21.4, 0.22, 0.18, MAT.cyanAccent, false);
+  for (const cx of [-12.9, -3.2, 6.5]) {
+    addBox(house, cx, 12.0, -1.86, 0.42, 6.2, 0.42, MAT.chrome);
+  }
+  // Sculptural Angled Chrome V-Strut supporting the cantilevered corner
+  const strut = addBox(house, -11.4, 5.0, -2.0, 0.38, 7.8, 0.38, MAT.chrome);
+  strut.rotation.z = 0.22;
+  // Open Sky-Deck on the right wing (x = +6.5..+13.2, y = 8.93)
+  addBox(house, 9.8, 9.85, -2.4, 6.8, 1.8, 0.14, MAT.glassRail, false);
+  addBox(house, 9.8, 10.80, -2.4, 6.9, 0.12, 0.20, MAT.chrome, false);
+  addResortLounger(house, 9.8, 8.94, 4.2, Math.PI, MAT.chrome);
+
+  // Level 3: Shimmering Glass Crown / Sky Atrium with Glowing Cyan Perimeter Halo
+  addBox(house, 1.8, 17.85, 6.0, 11.4, 4.6, 8.8, MAT.modernGlass);
+  addBox(house, 1.8, 20.38, 5.8, 13.4, 0.42, 10.4, MAT.chrome);
+  addBox(house, 1.8, 20.40, 0.52, 13.6, 0.22, 0.18, MAT.cyanAccent, false);
+  addBox(house, 1.8, 20.40, 11.08, 13.6, 0.22, 0.18, MAT.cyanAccent, false);
+  addBox(house, -4.98, 20.40, 5.8, 0.18, 0.22, 10.6, MAT.cyanAccent, false);
+  addBox(house,  8.58, 20.40, 5.8, 0.18, 0.22, 10.6, MAT.cyanAccent, false);
+  // Warm interior ceiling glow strip visible from outside
+  addBox(house, 1.8, 19.95, 1.5, 9.6, 0.14, 0.24, MAT.uplightGlow, false);
+
+  // Sculpted Modern Boxwood Cubes, Palms & Chrome Sign
+  for (const hz of [-15.8, -10.8, -5.8]) {
+    addBox(house, 17.6, 0.80, hz, 1.6, 1.6, 1.6, MAT.hedge, false);
+  }
+  addBox(house, -17.6, 0.80, -3.0, 1.5, 1.6, 7.2, MAT.hedge, false);
+  addLushTree(house, -16.2, 0, 14.8, 1.0, "palm");
+  addLushTree(house,  16.2, 0, 14.8, 1.0, "palm");
+  addLuxurySign(house, -14.8, 0.4, -19.35, row.display_name, "chrome");
+
+  return {
+    lightAnchors,
+    avatarPos: [13.8, 0.10, -14.8],
+    petLocal: [-3.4, -14.2],
+    petRadius: 2.8,
+    hitHeight: 24
+  };
+}
+
+// ---------- Style 9: Royal Palace (Marble & Gold Estate + Domed Roof + Courtyard Fountain + Luxury Supercar) ----------
+function buildRoyalPalace(house, row) {
+  const plot = row.plot_number;
+  const lightAnchors = [];
+
+  // Cream-Marble & Gold Ornamental Perimeter Wall with Wide Open Royal Arrival Court
+  addBox(house, -19.2, 0.70, 0, 0.56, 1.4, 38.4, MAT.marbleCream, false);
+  addBox(house,  19.2, 0.70, 0, 0.56, 1.4, 38.4, MAT.marbleCream, false);
+  addBox(house, 0, 0.70, 19.2, 38.4, 1.4, 0.56, MAT.marbleCream, false);
+  addBox(house, -15.0, 0.70, -19.2, 8.4, 1.4, 0.56, MAT.marbleCream, false);
+  addBox(house,  15.6, 0.70, -19.2, 7.2, 1.4, 0.56, MAT.marbleCream, false);
+  addBox(house, -15.0, 1.48, -19.2, 8.5, 0.16, 0.66, MAT.gold, false);
+  addBox(house,  15.6, 1.48, -19.2, 7.3, 0.16, 0.66, MAT.gold, false);
+  for (const px of [-10.6, 11.8]) {
+    addBox(house, px, 1.95, -19.1, 1.38, 3.9, 1.38, MAT.marbleCream);
+    addBox(house, px, 3.98, -19.1, 1.62, 0.24, 1.62, MAT.gold);
+    addSphere(house, px, 4.56, -19.1, 0.84, MAT.uplightGlow, false);
+    const sp = new THREE.Sprite(MAT.lampGlowSprite);
+    sp.position.set(px, 4.56, -19.1);
+    sp.scale.set(4.6, 4.6, 1);
+    house.add(sp);
+    lightAnchors.push(new THREE.Vector3(px, 4.6, -19.1));
+  }
+
+  // Polished Marble Driveway + Courtyard Paving
+  addBox(house, 2.4, 0.05, -12.2, 24.4, 0.10, 14.0, MAT.marbleDrive, false);
+
+  // Metallic Luxury Sports Car Showcased Cleanly in the Driveway
+  const carPaint = hashPick(plot, 103, LUXURY_CAR_MATS);
+  addLuxuryCar(house, 6.6, 0.10, -12.8, Math.PI + 0.56, carPaint, "supercar");
+
+  // Ornate Courtyard Marble & Gold Tiered Water Feature (front-left courtyard)
+  const fx = -11.4, fz = -11.0;
+  addCyl(house, fx, 0.48, fz, 7.8, 0.96, MAT.marble);
+  const fRim = new THREE.Mesh(TORUS_RING_GEO, MAT.gold);
+  fRim.rotation.x = Math.PI / 2;
+  fRim.scale.set(7.8, 7.8, 1.4);
+  fRim.position.set(fx, 0.96, fz);
+  house.add(fRim);
+  addCyl(house, fx, 0.72, fz, 6.8, 0.62, MAT.poolWater, false);
+  addCyl(house, fx, 1.75, fz, 1.5, 2.5, MAT.marble);
+  addCyl(house, fx, 2.85, fz, 3.2, 0.42, MAT.marble);
+  addSphere(house, fx, 3.45, fz, 0.72, MAT.goldPolished, false);
+  for (let i = 0; i < 8; i++) {
+    const d = new THREE.Mesh(SPHERE_GEO, MAT.fountainDrop);
+    d.scale.set(0.28, 0.28, 0.28);
+    house.add(d);
+    fountainDrops.push({ mesh: d, baseX: fx, baseY: 3.45, baseZ: fz, angle: (i / 8) * Math.PI * 2, phase: (i % 4) * 0.25, maxR: 2.5, arcH: 1.5, drop: 2.5 });
+  }
+
+  // Grand Marble & Gold Royal Palace
+  addBox(house, 0, 0.70, 5.4, 28.0, 1.4, 15.8, MAT.marbleCream);
+  addBox(house, 0, 1.44, 5.4, 28.4, 0.16, 16.2, MAT.gold, false);
+  // Solid marble portico podium under the 4 front columns
+  addBox(house, 0, 0.70, -4.0, 11.4, 1.4, 3.6, MAT.marbleCream);
+  addBox(house, 0, 1.44, -4.0, 11.7, 0.14, 3.9, MAT.gold, false);
+  // Central Entry Steps meeting portico podium cleanly at z = -5.8
+  for (let s = 0; s < 5; s++) {
+    addBox(house, 0, 0.14 + s * 0.28, -8.8 + s * 0.62, 8.6 - s * 0.4, 0.28, 0.74, MAT.marble);
+  }
+  // Two-Story Main Royal Block + Symmetrical Projecting Bays
+  addBox(house, 0, 7.9, 5.4, 25.4, 13.0, 13.6, MAT.marbleCream);
+  addBox(house, 0, 8.1, 5.4, 26.2, 0.36, 14.4, MAT.gold, false);
+  addBox(house, 0, 14.55, 5.4, 26.8, 0.56, 14.8, MAT.marble);
+  addBox(house, 0, 14.92, 5.4, 27.2, 0.22, 15.2, MAT.goldPolished, false);
+
+  // 4-Column Classical Portico + Royal Balcony Above
+  for (const cx of [-4.6, -1.8, 1.8, 4.6]) {
+    addFlutedColumn(house, cx, 1.44, -4.6, 0.96, 6.7, MAT.marble, MAT.gold);
+    addUplight(house, cx, 1.48, -5.25, 3.0);
+  }
+  addBox(house, 0, 8.32, -3.4, 11.4, 0.44, 4.0, MAT.marble);
+  addBox(house, 0, 8.58, -3.4, 11.7, 0.16, 4.3, MAT.gold, false);
+  addBalustrade(house, 0, 8.64, -5.25, 11.0, 1.35, 0, MAT.gold, MAT.marble);
+  lightAnchors.push(new THREE.Vector3(0, 7.2, -4.8));
+
+  // Grand Gold-Inlaid Doors & Arched Chandelier Windows
+  addGrandPalaceDoor(house, 0, 1.44, -1.42, 4.0, 5.4);
+  for (const wx of [-9.0, 9.0]) {
+    addArchedPalaceWindow(house, wx, 4.6, -1.42, 3.0, 3.8, Math.PI);
+    addArchedPalaceWindow(house, wx, 11.2, -1.42, 3.0, 3.6, Math.PI);
+  }
+  addArchedPalaceWindow(house, 0, 11.3, -1.42, 3.4, 3.8, Math.PI);
+  addArchedPalaceWindow(house, -12.76, 4.6, 5.4, 3.0, 3.8, -Math.PI / 2);
+  addArchedPalaceWindow(house,  12.76, 4.6, 5.4, 3.0, 3.8,  Math.PI / 2);
+
+  // Central Royal Dome + Twin Corner Gold-Capped Turret Cupolas
+  addCyl(house, 0, 16.0, 5.2, 8.0, 2.2, MAT.marble);
+  const centralDome = new THREE.Mesh(DOME_GEO, MAT.marble);
+  centralDome.scale.set(7.8, 6.8, 7.8);
+  centralDome.position.set(0, 17.1, 5.2);
+  centralDome.castShadow = true;
+  house.add(centralDome);
+  const cRing = new THREE.Mesh(TORUS_RING_GEO, MAT.goldPolished);
+  cRing.rotation.x = Math.PI / 2;
+  cRing.scale.set(8.0, 8.0, 1.6);
+  cRing.position.set(0, 17.1, 5.2);
+  house.add(cRing);
+  const cFinial = new THREE.Mesh(FINIAL_GEO, MAT.goldPolished);
+  cFinial.scale.set(0.85, 2.2, 0.85);
+  cFinial.position.set(0, 20.5, 5.2);
+  house.add(cFinial);
+
+  for (const tx of [-10.4, 10.4]) {
+    addCyl(house, tx, 15.8, 2.8, 3.6, 1.8, MAT.marble);
+    const tDome = new THREE.Mesh(DOME_GEO, MAT.gold);
+    tDome.scale.set(3.6, 3.2, 3.6);
+    tDome.position.set(tx, 16.7, 2.8);
+    house.add(tDome);
+    addSphere(house, tx, 18.6, 2.8, 0.55, MAT.goldPolished, false);
+  }
+
+  // Manicured Topiaries, Hedges, Palms & Royal Sign
+  addTopiaryUrn(house, -6.2, 0, -4.4, 0.95, "cone");
+  addTopiaryUrn(house,  6.2, 0, -4.4, 0.95, "cone");
+  addTopiaryUrn(house, 15.8, 0, -16.6, 1.0, "tier");
+  addBox(house, -17.6, 0.72, -3.2, 1.4, 1.44, 9.2, MAT.hedge, false);
+  addBox(house,  17.6, 0.72, -3.2, 1.4, 1.44, 9.2, MAT.hedge, false);
+  addLushTree(house, -16.2, 0, 14.8, 0.95, "palm");
+  addLushTree(house,  16.2, 0, 14.8, 0.95, "palm");
+  addLuxurySign(house, -15.0, 0.5, -19.35, row.display_name, "gold");
+
+  return {
+    lightAnchors,
+    avatarPos: [14.0, 0.10, -14.8],
+    petLocal: [-4.2, -14.8],
+    petRadius: 2.8,
+    hitHeight: 24
+  };
+}
+
 // ---------- Build One Detailed Follower House + Garden + Mailbox + Yard Pet ----------
 function buildFollowerHouse(worldGroup, clickables, row) {
   const tr = plotTransform(row.plot_number);
@@ -997,154 +2551,185 @@ function buildFollowerHouse(worldGroup, clickables, row) {
   house.rotation.y = tr.yaw;
 
   const plot = row.plot_number;
-  const style = Math.max(1, Math.min(6, Number(row.house_style) || 1));
-  const wallMat = hashPick(plot, 1, TINTED_WALLS);
-  const sidingMat = hashPick(plot, 2, TINTED_SIDING);
-  const roofMat = hashPick(plot, 3, TINTED_ROOFS);
-  const doorMat = hashPick(plot, 4, TINTED_DOORS);
+  const style = Math.max(1, Math.min(9, Number(row.house_style) || 1));
+  const isSignatureEstate = String(row.display_name || "").toLowerCase() === "teja_priyan_007";
+  const isLuxury = isSignatureEstate || style >= 7;
 
-  // White picket perimeter fence with gate posts
-  const fH = 2.0;
-  addBox(house, -19.2, fH / 2, 0, 0.35, fH, 38.4, MAT.fence, false);
-  addBox(house,  19.2, fH / 2, 0, 0.35, fH, 38.4, MAT.fence, false);
-  addBox(house, 0, fH / 2, 19.2, 38.4, fH, 0.35, MAT.fence, false);
-  addBox(house, -12.6, fH / 2, -19.2, 13.2, fH, 0.35, MAT.fence, false);
-  addBox(house,  12.6, fH / 2, -19.2, 13.2, fH, 0.35, MAT.fence, false);
-  for (const [px, pz] of [[-19.2,-19.2],[-6,-19.2],[6,-19.2],[19.2,-19.2],[-19.2,19.2],[19.2,19.2]]) {
-    addBox(house, px, fH * 0.65, pz, 0.72, fH * 1.3, 0.72, MAT.trim);
-  }
+  let luxuryMeta = null;
+  let stdLamp = null;
 
-  // Cute yard mailbox beside the front gate
-  addBox(house, 7.6, 1.5, -18.2, 0.3, 3.0, 0.3, MAT.wood, false);
-  addBox(house, 7.6, 3.15, -18.2, 0.85, 0.72, 1.35, MAT.mailboxBlue, false);
-  addBox(house, 8.08, 3.35, -18.0, 0.1, 0.55, 0.2, MAT.redAccent, false);
-
-  // Stepping-stone garden walk + flowerbeds
-  for (let z = -18.5; z <= -8.5; z += 2.3) addBox(house, 0, 0.08, z, 3.6, 0.16, 1.5, MAT.sidewalk, false);
-  addFlowerbed(house, -9.8, 0, -14.2, 5.2, 2.2, plot * 13);
-  addFlowerbed(house,  9.8, 0, -14.2, 5.2, 2.2, plot * 17 + 5);
-
-  if (style === 1) {
-    // 1. Cozy cottage
-    addBox(house, 0, 0.6, 2, 19.2, 1.2, 14.8, MAT.stone);
-    addBox(house, 0, 5.2, 2, 18.4, 8.2, 14.0, wallMat);
-    for (const sx of [-9.1, 9.1]) for (const sz of [-4.9, 8.9]) addBox(house, sx, 5.2, sz, 0.55, 8.2, 0.55, MAT.trim);
-    const gable = new THREE.Mesh(GABLE_GEO, roofMat);
-    gable.scale.set(21.4, 6.2, 16.4); gable.position.set(0, 9.2, 2); gable.castShadow = true; gable.receiveShadow = true;
-    house.add(gable);
-    addBox(house, 0, 0.5, -6.4, 6.2, 1.0, 3.2, MAT.stone);
-    addCyl(house, -2.5, 4.1, -7.6, 0.45, 6.4, MAT.trim);
-    addCyl(house,  2.5, 4.1, -7.6, 0.45, 6.4, MAT.trim);
-    const porchRoof = new THREE.Mesh(GABLE_GEO, roofMat);
-    porchRoof.scale.set(6.8, 2.4, 3.8); porchRoof.position.set(0, 7.2, -6.5); porchRoof.castShadow = true;
-    house.add(porchRoof);
-    addFrontDoor(house, 0, 1.0, -5.05, 3.0, 5.5, doorMat);
-    addFramedWindow(house, -5.6, 5.2, -5.05, 2.8, 3.0, Math.PI, doorMat, true, plot);
-    addFramedWindow(house,  5.6, 5.2, -5.05, 2.8, 3.0, Math.PI, doorMat, true, plot + 1);
-    addFramedWindow(house, -9.25, 5.2, 2, 3.4, 3.0, -Math.PI / 2, doorMat, false, plot);
-    addFramedWindow(house,  9.25, 5.2, 2, 3.4, 3.0,  Math.PI / 2, doorMat, false, plot);
-    addChimneyWithSmoke(house, 5.8, 10.5, 4.2, 5.4, plot);
-  } else if (style === 2) {
-    // 2. Modern box
-    addBox(house, 0, 0.5, 2, 22.0, 1.0, 15.6, MAT.stone);
-    addBox(house, -1.8, 5.2, 2, 18.0, 8.6, 14.2, MAT.trim);
-    addBox(house, 8.2, 5.2, 2.5, 4.2, 8.6, 12.6, MAT.cedar);
-    addBox(house, 1.5, 11.8, 2.4, 17.4, 5.4, 13.4, MAT.darkIron);
-    addBox(house, 1.5, 14.8, 2.4, 18.8, 0.7, 14.8, MAT.trim);
-    addBox(house, -1.8, 9.7, 1.5, 19.6, 0.65, 16.0, MAT.cedar);
-    addBox(house, -7.2, 11.1, -5.8, 8.6, 2.0, 0.16, MAT.glassRail, false);
-    addBox(house, -7.2, 12.15, -5.8, 8.7, 0.14, 0.24, MAT.darkIron, false);
-    addFrontDoor(house, -4.6, 1.0, -5.15, 3.2, 5.8, doorMat);
-    addFramedWindow(house, 2.4, 5.2, -5.15, 6.4, 4.2, Math.PI, null, false, plot);
-    addFramedWindow(house, 2.0, 11.8, -4.35, 8.8, 3.2, Math.PI, null, false, plot + 2);
-    addFramedWindow(house, -10.85, 5.2, 2, 6.2, 4.0, -Math.PI / 2, null, false, plot);
-  } else if (style === 3) {
-    // 3. Brownstone townhouse
-    addBox(house, 0, 1.1, 2, 16.8, 2.2, 14.8, MAT.stone);
-    addBox(house, 0, 9.2, 2, 16.2, 14.2, 14.2, MAT.brick);
-    addBox(house, 0, 8.6, 2, 16.8, 0.5, 14.8, MAT.stone);
-    addBox(house, 0, 16.4, 2, 17.6, 0.9, 15.6, MAT.stone);
-    const mansard = new THREE.Mesh(GABLE_GEO, roofMat);
-    mansard.scale.set(16.8, 4.4, 14.8); mansard.position.set(0, 16.8, 2); mansard.castShadow = true;
-    house.add(mansard);
-    addBox(house, 0, 18.3, -4.2, 4.6, 3.2, 3.6, MAT.trim);
-    addFramedWindow(house, 0, 18.4, -6.05, 2.6, 2.2, Math.PI, null, false, plot);
-    for (let s = 0; s < 4; s++) addBox(house, 0, 0.35 + s * 0.5, -8.2 + s * 0.8, 5.4, 0.55, 1.0, MAT.stone);
-    addBox(house, -2.6, 2.2, -6.8, 0.16, 2.2, 3.4, MAT.darkIron, false);
-    addBox(house,  2.6, 2.2, -6.8, 0.16, 2.2, 3.4, MAT.darkIron, false);
-    addFrontDoor(house, 0, 2.1, -5.15, 3.0, 5.6, doorMat);
-    addFramedWindow(house, -4.8, 5.6, -5.15, 2.6, 3.4, Math.PI, null, true, plot);
-    addFramedWindow(house,  4.8, 5.6, -5.15, 2.6, 3.4, Math.PI, null, true, plot + 1);
-    for (const wx of [-4.8, 0, 4.8]) addFramedWindow(house, wx, 12.6, -5.15, 2.6, 3.6, Math.PI, null, false, plot);
-    addChimneyWithSmoke(house, -5.6, 17.5, 4.5, 4.2, plot);
-  } else if (style === 4) {
-    // 4. Country farmhouse
-    addBox(house, -1.5, 0.6, 2, 19.6, 1.2, 14.4, MAT.stone);
-    addBox(house, -1.5, 5.6, 2, 19.0, 9.0, 13.8, sidingMat);
-    const roof = new THREE.Mesh(GABLE_GEO, roofMat);
-    roof.scale.set(21.6, 6.4, 16.0); roof.position.set(-1.5, 10.0, 2); roof.castShadow = true;
-    house.add(roof);
-    addBox(house, -1.5, 0.6, -6.9, 19.4, 1.2, 4.2, MAT.woodLight);
-    addBox(house, -1.5, 7.6, -6.9, 20.4, 0.6, 4.8, roofMat);
-    for (const cx of [-10.2, -4.4, 1.4, 7.2]) addCyl(house, cx, 4.3, -8.5, 0.42, 6.4, MAT.trim);
-    addBox(house, -7.3, 2.3, -8.5, 5.6, 0.25, 0.25, MAT.trim, false);
-    addBox(house,  4.3, 2.3, -8.5, 5.6, 0.25, 0.25, MAT.trim, false);
-    addCyl(house, 11.4, 7.6, 3.0, 6.2, 15.2, MAT.brick);
-    addSphere(house, 11.4, 15.2, 3.0, 6.3, MAT.stone);
-    addFrontDoor(house, -1.5, 1.2, -4.95, 3.0, 5.5, doorMat);
-    addFramedWindow(house, -7.2, 5.4, -4.95, 3.0, 3.2, Math.PI, roofMat, true, plot);
-    addFramedWindow(house,  4.2, 5.4, -4.95, 3.0, 3.2, Math.PI, roofMat, true, plot + 1);
-    addChimneyWithSmoke(house, -6.5, 11.4, 4.2, 5.2, plot);
-  } else if (style === 5) {
-    // 5. Storybook tall tower
-    addBox(house, 0, 1.2, 2, 14.6, 2.4, 14.6, MAT.stone);
-    addBox(house, 0, 12.8, 2, 13.6, 21.0, 13.6, wallMat);
-    addBox(house, 0, 9.2, 2, 14.4, 0.55, 14.4, MAT.stone);
-    addBox(house, 0, 16.0, 2, 14.4, 0.55, 14.4, MAT.stone);
-    addBox(house, 0, 23.2, 2, 15.0, 0.85, 15.0, MAT.stone);
-    const spire = new THREE.Mesh(CONE_GEO, roofMat);
-    spire.scale.set(21.4, 8.8, 21.4); spire.rotation.y = Math.PI / 4; spire.position.set(0, 28.0, 2); spire.castShadow = true;
-    house.add(spire);
-    addCyl(house, 0, 33.0, 2, 0.3, 2.4, MAT.brass);
-    addSphere(house, 0, 34.4, 2, 0.9, MAT.brass);
-    addFrontDoor(house, 0, 1.4, -4.85, 3.2, 5.8, doorMat);
-    for (const y of [12.4, 19.2]) {
-      addFramedWindow(house, -3.4, y, -4.85, 2.5, 3.2, Math.PI, doorMat, false, plot);
-      addFramedWindow(house,  3.4, y, -4.85, 2.5, 3.2, Math.PI, doorMat, false, plot + 1);
-      addBox(house, 0, y - 1.8, -5.6, 9.6, 0.3, 1.4, MAT.stone);
-      addBox(house, 0, y - 0.9, -6.2, 9.6, 1.4, 0.16, MAT.darkIron, false);
-      addFramedWindow(house, -6.85, y, 2, 2.8, 3.2, -Math.PI / 2, null, false, plot);
-      addFramedWindow(house,  6.85, y, 2, 2.8, 3.2,  Math.PI / 2, null, false, plot);
+  if (isLuxury) {
+    if (isSignatureEstate) {
+      luxuryMeta = buildSignaturePalace(house, row);
+    } else if (style === 7) {
+      luxuryMeta = buildLuxuryVilla(house, row);
+    } else if (style === 8) {
+      luxuryMeta = buildGlassPenthouse(house, row);
+    } else {
+      luxuryMeta = buildRoyalPalace(house, row);
     }
   } else {
-    // 6. Mediterranean seaside villa
-    const terraMat = TINTED_ROOFS[4];
-    const seaShutter = TINTED_ROOFS[5];
-    addBox(house, 0, 0.5, 2, 22.8, 1.0, 15.2, MAT.stone);
-    addBox(house, 0, 4.9, 2, 21.8, 8.0, 14.0, TINTED_WALLS[5]);
-    const hip = new THREE.Mesh(CONE_GEO, terraMat);
-    hip.scale.set(31.5, 4.4, 21.2); hip.rotation.y = Math.PI / 4; hip.position.set(0, 11.1, 2); hip.castShadow = true;
-    house.add(hip);
-    addBox(house, 5.8, 11.2, 3.2, 7.6, 4.6, 7.6, TINTED_WALLS[5]);
-    const cap = new THREE.Mesh(CONE_GEO, terraMat);
-    cap.scale.set(12.0, 3.2, 12.0); cap.rotation.y = Math.PI / 4; cap.position.set(5.8, 15.1, 3.2); cap.castShadow = true;
-    house.add(cap);
-    addBox(house, 0, 0.5, -6.6, 12.0, 1.0, 3.4, MAT.plaza);
-    for (const cx of [-5.2, -1.8, 1.8, 5.2]) addCyl(house, cx, 4.0, -7.8, 0.65, 6.2, MAT.trim);
-    addBox(house, 0, 7.3, -6.6, 12.8, 0.9, 3.8, terraMat);
-    addFrontDoor(house, 0, 1.0, -5.05, 3.2, 5.6, seaShutter);
-    addFramedWindow(house, -7.4, 5.0, -5.05, 3.4, 3.2, Math.PI, seaShutter, true, plot);
-    addFramedWindow(house,  7.4, 5.0, -5.05, 3.4, 3.2, Math.PI, seaShutter, true, plot + 1);
-    addFramedWindow(house,  5.8, 11.4, -0.65, 2.8, 2.4, Math.PI, seaShutter, false, plot);
-  }
+    const wallMat = hashPick(plot, 1, TINTED_WALLS);
+    const sidingMat = hashPick(plot, 2, TINTED_SIDING);
+    const roofMat = hashPick(plot, 3, TINTED_ROOFS);
+    const doorMat = hashPick(plot, 4, TINTED_DOORS);
 
-  addLushTree(house, -14.2, 0, -6.2, style === 6 ? 1.0 : 0.95, style === 6 ? "palm" : "oak");
-  addLushTree(house, 14.5, 0, 11.5, 0.8, "oak");
-  const lamp = addStreetlight(house, 15.4, 0, -17.2, 0);
+    // White picket perimeter fence with gate posts
+    const fH = 2.0;
+    addBox(house, -19.2, fH / 2, 0, 0.35, fH, 38.4, MAT.fence, false);
+    addBox(house,  19.2, fH / 2, 0, 0.35, fH, 38.4, MAT.fence, false);
+    addBox(house, 0, fH / 2, 19.2, 38.4, fH, 0.35, MAT.fence, false);
+    addBox(house, -12.6, fH / 2, -19.2, 13.2, fH, 0.35, MAT.fence, false);
+    addBox(house,  12.6, fH / 2, -19.2, 13.2, fH, 0.35, MAT.fence, false);
+    for (const [px, pz] of [[-19.2,-19.2],[-6,-19.2],[6,-19.2],[19.2,-19.2],[-19.2,19.2],[19.2,19.2]]) {
+      addBox(house, px, fH * 0.65, pz, 0.72, fH * 1.3, 0.72, MAT.trim);
+    }
+
+    // Cute yard mailbox beside the front gate
+    addBox(house, 7.6, 1.5, -18.2, 0.3, 3.0, 0.3, MAT.wood, false);
+    addBox(house, 7.6, 3.15, -18.2, 0.85, 0.72, 1.35, MAT.mailboxBlue, false);
+    addBox(house, 8.08, 3.35, -18.0, 0.1, 0.55, 0.2, MAT.redAccent, false);
+
+    // Stepping-stone garden walk + flowerbeds
+    for (let z = -18.5; z <= -8.5; z += 2.3) addBox(house, 0, 0.08, z, 3.6, 0.16, 1.5, MAT.sidewalk, false);
+    addFlowerbed(house, -9.8, 0, -14.2, 5.2, 2.2, plot * 13);
+    addFlowerbed(house,  9.8, 0, -14.2, 5.2, 2.2, plot * 17 + 5);
+
+    if (style === 1) {
+      // 1. Cozy cottage
+      addBox(house, 0, 0.6, 2, 19.2, 1.2, 14.8, MAT.stone);
+      addBox(house, 0, 5.2, 2, 18.4, 8.2, 14.0, wallMat);
+      for (const sx of [-9.1, 9.1]) for (const sz of [-4.9, 8.9]) addBox(house, sx, 5.2, sz, 0.55, 8.2, 0.55, MAT.trim);
+      const gable = new THREE.Mesh(GABLE_GEO, roofMat);
+      gable.scale.set(21.4, 6.2, 16.4); gable.position.set(0, 9.2, 2); gable.castShadow = true; gable.receiveShadow = true;
+      house.add(gable);
+      addBox(house, 0, 0.5, -6.4, 6.2, 1.0, 3.2, MAT.stone);
+      addCyl(house, -2.5, 4.1, -7.6, 0.45, 6.4, MAT.trim);
+      addCyl(house,  2.5, 4.1, -7.6, 0.45, 6.4, MAT.trim);
+      const porchRoof = new THREE.Mesh(GABLE_GEO, roofMat);
+      porchRoof.scale.set(6.8, 2.4, 3.8); porchRoof.position.set(0, 7.2, -6.5); porchRoof.castShadow = true;
+      house.add(porchRoof);
+      addFrontDoor(house, 0, 1.0, -5.05, 3.0, 5.5, doorMat);
+      addFramedWindow(house, -5.6, 5.2, -5.05, 2.8, 3.0, Math.PI, doorMat, true, plot);
+      addFramedWindow(house,  5.6, 5.2, -5.05, 2.8, 3.0, Math.PI, doorMat, true, plot + 1);
+      addFramedWindow(house, -9.25, 5.2, 2, 3.4, 3.0, -Math.PI / 2, doorMat, false, plot);
+      addFramedWindow(house,  9.25, 5.2, 2, 3.4, 3.0,  Math.PI / 2, doorMat, false, plot);
+      addChimneyWithSmoke(house, 5.8, 10.5, 4.2, 5.4, plot);
+    } else if (style === 2) {
+      // 2. Modern box
+      addBox(house, 0, 0.5, 2, 22.0, 1.0, 15.6, MAT.stone);
+      addBox(house, -1.8, 5.2, 2, 18.0, 8.6, 14.2, MAT.trim);
+      addBox(house, 8.2, 5.2, 2.5, 4.2, 8.6, 12.6, MAT.cedar);
+      addBox(house, 1.5, 11.8, 2.4, 17.4, 5.4, 13.4, MAT.darkIron);
+      addBox(house, 1.5, 14.8, 2.4, 18.8, 0.7, 14.8, MAT.trim);
+      addBox(house, -1.8, 9.7, 1.5, 19.6, 0.65, 16.0, MAT.cedar);
+      addBox(house, -7.2, 11.1, -5.8, 8.6, 2.0, 0.16, MAT.glassRail, false);
+      addBox(house, -7.2, 12.15, -5.8, 8.7, 0.14, 0.24, MAT.darkIron, false);
+      addFrontDoor(house, -4.6, 1.0, -5.15, 3.2, 5.8, doorMat);
+      addFramedWindow(house, 2.4, 5.2, -5.15, 6.4, 4.2, Math.PI, null, false, plot);
+      addFramedWindow(house, 2.0, 11.8, -4.35, 8.8, 3.2, Math.PI, null, false, plot + 2);
+      addFramedWindow(house, -10.85, 5.2, 2, 6.2, 4.0, -Math.PI / 2, null, false, plot);
+    } else if (style === 3) {
+      // 3. Brownstone townhouse
+      addBox(house, 0, 1.1, 2, 16.8, 2.2, 14.8, MAT.stone);
+      addBox(house, 0, 9.2, 2, 16.2, 14.2, 14.2, MAT.brick);
+      addBox(house, 0, 8.6, 2, 16.8, 0.5, 14.8, MAT.stone);
+      addBox(house, 0, 16.4, 2, 17.6, 0.9, 15.6, MAT.stone);
+      const mansard = new THREE.Mesh(GABLE_GEO, roofMat);
+      mansard.scale.set(16.8, 4.4, 14.8); mansard.position.set(0, 16.8, 2); mansard.castShadow = true;
+      house.add(mansard);
+      addBox(house, 0, 18.3, -4.2, 4.6, 3.2, 3.6, MAT.trim);
+      addFramedWindow(house, 0, 18.4, -6.05, 2.6, 2.2, Math.PI, null, false, plot);
+      for (let s = 0; s < 4; s++) addBox(house, 0, 0.35 + s * 0.5, -8.2 + s * 0.8, 5.4, 0.55, 1.0, MAT.stone);
+      addBox(house, -2.6, 2.2, -6.8, 0.16, 2.2, 3.4, MAT.darkIron, false);
+      addBox(house,  2.6, 2.2, -6.8, 0.16, 2.2, 3.4, MAT.darkIron, false);
+      addFrontDoor(house, 0, 2.1, -5.15, 3.0, 5.6, doorMat);
+      addFramedWindow(house, -4.8, 5.6, -5.15, 2.6, 3.4, Math.PI, null, true, plot);
+      addFramedWindow(house,  4.8, 5.6, -5.15, 2.6, 3.4, Math.PI, null, true, plot + 1);
+      for (const wx of [-4.8, 0, 4.8]) addFramedWindow(house, wx, 12.6, -5.15, 2.6, 3.6, Math.PI, null, false, plot);
+      addChimneyWithSmoke(house, -5.6, 17.5, 4.5, 4.2, plot);
+    } else if (style === 4) {
+      // 4. Country farmhouse
+      addBox(house, -1.5, 0.6, 2, 19.6, 1.2, 14.4, MAT.stone);
+      addBox(house, -1.5, 5.6, 2, 19.0, 9.0, 13.8, sidingMat);
+      const roof = new THREE.Mesh(GABLE_GEO, roofMat);
+      roof.scale.set(21.6, 6.4, 16.0); roof.position.set(-1.5, 10.0, 2); roof.castShadow = true;
+      house.add(roof);
+      addBox(house, -1.5, 0.6, -6.9, 19.4, 1.2, 4.2, MAT.woodLight);
+      addBox(house, -1.5, 7.6, -6.9, 20.4, 0.6, 4.8, roofMat);
+      for (const cx of [-10.2, -4.4, 1.4, 7.2]) addCyl(house, cx, 4.3, -8.5, 0.42, 6.4, MAT.trim);
+      addBox(house, -7.3, 2.3, -8.5, 5.6, 0.25, 0.25, MAT.trim, false);
+      addBox(house,  4.3, 2.3, -8.5, 5.6, 0.25, 0.25, MAT.trim, false);
+      addCyl(house, 11.4, 7.6, 3.0, 6.2, 15.2, MAT.brick);
+      addSphere(house, 11.4, 15.2, 3.0, 6.3, MAT.stone);
+      addFrontDoor(house, -1.5, 1.2, -4.95, 3.0, 5.5, doorMat);
+      addFramedWindow(house, -7.2, 5.4, -4.95, 3.0, 3.2, Math.PI, roofMat, true, plot);
+      addFramedWindow(house,  4.2, 5.4, -4.95, 3.0, 3.2, Math.PI, roofMat, true, plot + 1);
+      addChimneyWithSmoke(house, -6.5, 11.4, 4.2, 5.2, plot);
+    } else if (style === 5) {
+      // 5. Storybook tall tower
+      addBox(house, 0, 1.2, 2, 14.6, 2.4, 14.6, MAT.stone);
+      addBox(house, 0, 12.8, 2, 13.6, 21.0, 13.6, wallMat);
+      addBox(house, 0, 9.2, 2, 14.4, 0.55, 14.4, MAT.stone);
+      addBox(house, 0, 16.0, 2, 14.4, 0.55, 14.4, MAT.stone);
+      addBox(house, 0, 23.2, 2, 15.0, 0.85, 15.0, MAT.stone);
+      const spire = new THREE.Mesh(CONE_GEO, roofMat);
+      spire.scale.set(21.4, 8.8, 21.4); spire.rotation.y = Math.PI / 4; spire.position.set(0, 28.0, 2); spire.castShadow = true;
+      house.add(spire);
+      addCyl(house, 0, 33.0, 2, 0.3, 2.4, MAT.brass);
+      addSphere(house, 0, 34.4, 2, 0.9, MAT.brass);
+      addFrontDoor(house, 0, 1.4, -4.85, 3.2, 5.8, doorMat);
+      for (const y of [12.4, 19.2]) {
+        addFramedWindow(house, -3.4, y, -4.85, 2.5, 3.2, Math.PI, doorMat, false, plot);
+        addFramedWindow(house,  3.4, y, -4.85, 2.5, 3.2, Math.PI, doorMat, false, plot + 1);
+        addBox(house, 0, y - 1.8, -5.6, 9.6, 0.3, 1.4, MAT.stone);
+        addBox(house, 0, y - 0.9, -6.2, 9.6, 1.4, 0.16, MAT.darkIron, false);
+        addFramedWindow(house, -6.85, y, 2, 2.8, 3.2, -Math.PI / 2, null, false, plot);
+        addFramedWindow(house,  6.85, y, 2, 2.8, 3.2,  Math.PI / 2, null, false, plot);
+      }
+    } else {
+      // 6. Mediterranean seaside villa
+      const terraMat = TINTED_ROOFS[4];
+      const seaShutter = TINTED_ROOFS[5];
+      addBox(house, 0, 0.5, 2, 22.8, 1.0, 15.2, MAT.stone);
+      addBox(house, 0, 4.9, 2, 21.8, 8.0, 14.0, TINTED_WALLS[5]);
+      const hip = new THREE.Mesh(CONE_GEO, terraMat);
+      hip.scale.set(31.5, 4.4, 21.2); hip.rotation.y = Math.PI / 4; hip.position.set(0, 11.1, 2); hip.castShadow = true;
+      house.add(hip);
+      addBox(house, 5.8, 11.2, 3.2, 7.6, 4.6, 7.6, TINTED_WALLS[5]);
+      const cap = new THREE.Mesh(CONE_GEO, terraMat);
+      cap.scale.set(12.0, 3.2, 12.0); cap.rotation.y = Math.PI / 4; cap.position.set(5.8, 15.1, 3.2); cap.castShadow = true;
+      house.add(cap);
+      addBox(house, 0, 0.5, -6.6, 12.0, 1.0, 3.4, MAT.plaza);
+      for (const cx of [-5.2, -1.8, 1.8, 5.2]) addCyl(house, cx, 4.0, -7.8, 0.65, 6.2, MAT.trim);
+      addBox(house, 0, 7.3, -6.6, 12.8, 0.9, 3.8, terraMat);
+      addFrontDoor(house, 0, 1.0, -5.05, 3.2, 5.6, seaShutter);
+      addFramedWindow(house, -7.4, 5.0, -5.05, 3.4, 3.2, Math.PI, seaShutter, true, plot);
+      addFramedWindow(house,  7.4, 5.0, -5.05, 3.4, 3.2, Math.PI, seaShutter, true, plot + 1);
+      addFramedWindow(house,  5.8, 11.4, -0.65, 2.8, 2.4, Math.PI, seaShutter, false, plot);
+    }
+
+    addLushTree(house, -14.2, 0, -6.2, style === 6 ? 1.0 : 0.95, style === 6 ? "palm" : "oak");
+    addLushTree(house, 14.5, 0, 11.5, 0.8, "oak");
+    stdLamp = addStreetlight(house, 15.4, 0, -17.2, 0);
+
+    // Framed wooden & emerald @name yard sign
+    addCyl(house, -9.0, 2.2, -17.0, 0.36, 4.4, MAT.wood);
+    addCyl(house, -2.6, 2.2, -17.0, 0.36, 4.4, MAT.wood);
+    addBox(house, -5.8, 4.2, -17.0, 7.6, 2.3, 0.36, MAT.trim);
+    addBox(house, -5.8, 4.2, -17.0, 7.2, 1.95, 0.42, MAT.signGreen);
+    const nameSign = makeSignPlane(7.0, 1.85, 384, 96, (ctx, w, h) => {
+      fitText(ctx, "@" + row.display_name, w / 2, h / 2, w * 0.92, h * 0.78, "#ffffff", 700);
+    });
+    nameSign.position.set(-5.8, 4.2, -17.24);
+    nameSign.rotation.y = Math.PI;
+    house.add(nameSign);
+  }
 
   // Follower character (using shared cached materials!)
   const avatar = new THREE.Group();
-  avatar.position.set(4.8, 0, -11.4);
+  const avPos = luxuryMeta ? luxuryMeta.avatarPos : [4.8, 0, -11.4];
+  avatar.position.set(avPos[0], avPos[1], avPos[2]);
   const shirt = hashPick(plot, 7, SHIRT_MATS);
   const hair = hashPick(plot, 8, HAIR_MATS);
   addBox(avatar, -0.42, 1.0, 0, 0.68, 2.0, 0.7, MAT.pants);
@@ -1155,37 +2740,33 @@ function buildFollowerHouse(worldGroup, clickables, row) {
   addSphere(avatar, 0, 4.65, 0, 1.32, MAT.skin);
   addBox(avatar, 0, 5.15, -0.05, 1.38, 0.52, 1.35, hair, false);
   house.add(avatar);
-  animatedAvatars.push({ node: avatar, phase: plot * 0.7 });
+  animatedAvatars.push({ node: avatar, baseY: avPos[1], phase: plot * 0.7 });
 
-  // Framed wooden & emerald @name yard sign
-  addCyl(house, -9.0, 2.2, -17.0, 0.36, 4.4, MAT.wood);
-  addCyl(house, -2.6, 2.2, -17.0, 0.36, 4.4, MAT.wood);
-  addBox(house, -5.8, 4.2, -17.0, 7.6, 2.3, 0.36, MAT.trim);
-  addBox(house, -5.8, 4.2, -17.0, 7.2, 1.95, 0.42, MAT.signGreen);
-  const nameSign = makeSignPlane(7.0, 1.85, 384, 96, (ctx, w, h) => {
-    fitText(ctx, "@" + row.display_name, w / 2, h / 2, w * 0.92, h * 0.78, "#ffffff", 700);
-  });
-  nameSign.position.set(-5.8, 4.2, -17.24);
-  nameSign.rotation.y = Math.PI;
-  house.add(nameSign);
-
-  // Yard pets (cap at 30 on desktop / 16 on mobile for silky FPS)
-  if (plot <= (IS_MOBILE ? 16 : 30)) {
-    const isDog = plot % 2 === 1;
-    const lx = plot % 2 === 0 ? -9.5 : 10.5;
-    const lz = -10.5;
+  // Yard pets (cap at 30 on desktop / 16 on mobile for silky FPS; always include for signature estate)
+  if (isSignatureEstate || plot <= (IS_MOBILE ? 16 : 30)) {
+    const isDog = isSignatureEstate ? true : (plot % 2 === 1);
+    const lx = luxuryMeta ? luxuryMeta.petLocal[0] : (plot % 2 === 0 ? -9.5 : 10.5);
+    const lz = luxuryMeta ? luxuryMeta.petLocal[1] : -10.5;
+    const petRad = luxuryMeta ? luxuryMeta.petRadius : 5.2;
     const px = tr.cx + (lx * Math.cos(tr.yaw) + lz * Math.sin(tr.yaw));
     const pz = tr.cz + (-lx * Math.sin(tr.yaw) + lz * Math.cos(tr.yaw));
-    worldGroup.add(createPet(isDog, plot * 31, px, LAWN_TOP, pz, 5.2));
+    worldGroup.add(createPet(isDog, plot * 31, px, LAWN_TOP + (luxuryMeta ? 0.10 : 0), pz, petRad));
   }
 
   worldGroup.add(house);
   house.updateMatrixWorld(true);
-  lampPositions.push(lamp.localBulb.clone().applyMatrix4(lamp.group.matrixWorld));
+  if (stdLamp) {
+    lampPositions.push(stdLamp.localBulb.clone().applyMatrix4(stdLamp.group.matrixWorld));
+  } else if (luxuryMeta) {
+    for (const lp of luxuryMeta.lightAnchors) {
+      lampPositions.push(lp.clone().applyMatrix4(house.matrixWorld));
+    }
+  }
 
+  const hitH = luxuryMeta ? luxuryMeta.hitHeight : (style === 5 ? 34 : 18);
   const hitMesh = new THREE.Mesh(BOX_GEO, MAT.invisibleHit);
-  hitMesh.scale.set(28, style === 5 ? 34 : 18, 28);
-  hitMesh.position.set(tr.cx, style === 5 ? 17 : 9, tr.cz);
+  hitMesh.scale.set(isLuxury ? 34 : 28, hitH, isLuxury ? 34 : 28);
+  hitMesh.position.set(tr.cx, hitH / 2, tr.cz);
   hitMesh.userData = { row };
   worldGroup.add(hitMesh);
   clickables.push(hitMesh);
@@ -1529,7 +3110,7 @@ function cleanRows(rawList) {
     out.push({
       id,
       display_name: name,
-      house_style: Math.max(1, Math.min(6, Math.floor(Number(r.house_style) || 1))),
+      house_style: Math.max(1, Math.min(9, Math.floor(Number(r.house_style) || 1))),
       plot_number: plot,
       created_at: typeof r.created_at === "string" ? r.created_at : ""
     });
@@ -1668,11 +3249,25 @@ function applyTimeOfDay(hour) {
   hemiLight.groundColor.setHex(nightFactor > 0.5 ? 0x1b2634 : 0x4e6c45);
   hemiLight.intensity = THREE.MathUtils.lerp(0.95, 0.52, nightFactor);
 
+  // Keep glossy reflections crisp both day and night
+  const wantEnv = nightFactor > 0.55 ? nightEnvTex : dayEnvTex;
+  if (scene.environment !== wantEnv) scene.environment = wantEnv;
+  scene.environmentIntensity = nightFactor > 0.55
+    ? THREE.MathUtils.lerp(0.75, 0.92, nightFactor)
+    : THREE.MathUtils.lerp(0.78, 0.95, dayFactor);
+
   const lampPower = THREE.MathUtils.smoothstep(nightFactor + sunsetFactor * 0.45, 0.18, 0.85);
   MAT.window.emissiveIntensity = lampPower * 1.35;
   MAT.lampBulb.emissiveIntensity = 0.15 + lampPower * 2.2;
   MAT.lampGlowSprite.opacity = lampPower * 0.86;
   MAT.headlight.emissiveIntensity = 0.2 + lampPower * 2.4;
+  MAT.palaceWindow.emissiveIntensity = lampPower * 1.6;
+  MAT.modernGlass.emissiveIntensity = lampPower * 1.45;
+  MAT.poolWater.emissiveIntensity = 0.20 + lampPower * 0.95;
+  MAT.uplightGlow.emissiveIntensity = 0.28 + lampPower * 2.35;
+  MAT.cyanAccent.emissiveIntensity = 0.35 + lampPower * 1.85;
+  MAT.ledHeadlight.emissiveIntensity = 0.35 + lampPower * 2.8;
+  MAT.ledTailbar.emissiveIntensity = 0.50 + lampPower * 2.6;
 
   if (lampPower > 0.04 && lampPositions.length > 0) {
     const cx = camera.position.x, cz = camera.position.z;
@@ -1787,13 +3382,15 @@ function focusHouse(row, doGlide = true) {
   $("card").classList.add("open");
 
   if (doGlide) {
-    const dist = isPortrait() ? 38 : 31;
+    const isGrand = String(row.display_name || "").toLowerCase() === "teja_priyan_007" || (Number(row.house_style) || 1) >= 7;
+    // Keep dist <= 38 so Ring-1 plots (56 studs from Town Square center) stay strictly in front of the Town Square board!
+    const dist = isPortrait() ? (isGrand ? 38 : 36) : (isGrand ? 37 : 31);
     glideTarget = {
       x: tr.cx + tr.fx * dist,
-      y: isPortrait() ? 10.5 : 9.5,
+      y: isPortrait() ? (isGrand ? 14.5 : 10.5) : (isGrand ? 12.8 : 9.5),
       z: tr.cz + tr.fz * dist,
       yaw: Math.atan2(tr.fx, tr.fz),
-      pitch: -0.07
+      pitch: isPortrait() ? (isGrand ? 0.04 : -0.04) : (isGrand ? -0.09 : -0.07)
     };
   }
 }
@@ -2034,14 +3631,16 @@ function animate(now) {
     sm.mesh.scale.set(sc, sc * 0.85, sc);
   }
 
-  for (const av of animatedAvatars) av.node.position.y = Math.sin(t * 2.2 + av.phase) * 0.08;
+  for (const av of animatedAvatars) av.node.position.y = (av.baseY || 0) + Math.sin(t * 2.2 + av.phase) * 0.08;
 
   for (const dr of fountainDrops) {
     const p = (t * 0.95 + dr.phase) % 1;
-    const r = p * 3.1;
-    const h = 4.2 * p * (1 - p) * 2.8;
-    dr.mesh.position.set(dr.baseX + Math.cos(dr.angle) * r, dr.baseY + h - 0.6 * p, dr.baseZ + Math.sin(dr.angle) * r);
+    const r = p * (dr.maxR || 3.1);
+    const h = 4.2 * p * (1 - p) * (dr.arcH || 2.8);
+    dr.mesh.position.set(dr.baseX + Math.cos(dr.angle) * r, dr.baseY + h - (dr.drop || 0.6) * p, dr.baseZ + Math.sin(dr.angle) * r);
   }
+  TEX.poolTile.offset.x = (t * 0.015) % 1;
+  TEX.poolTile.offset.y = (t * 0.009) % 1;
 
   // Smooth cruising cars around the square avenue loop
   for (const c of animatedCars) {
@@ -2059,8 +3658,8 @@ function animate(now) {
 
   if (selectionRing.visible) {
     const pulse = 0.65 + 0.35 * Math.sin(t * 4.2);
-    selectionRing.userData.ringMat.opacity = 0.55 + pulse * 0.4;
-    selectionRing.userData.beaconMat.opacity = 0.06 + pulse * 0.1;
+    selectionRing.userData.ringMat.opacity = 0.62 + pulse * 0.35;
+    selectionRing.userData.beaconMat.opacity = 0.02 + pulse * 0.035;
   }
 
   if (beachWaterMesh) {

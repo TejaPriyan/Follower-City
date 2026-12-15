@@ -1,6 +1,6 @@
 # Data contract: database, security rules, web calls
 
-This is everything the three parts (database, admin website, Roblox game) agree on. If you change one thing here, change every place listed under "Also change" in section 6. Source of truth: the four files in `1-database/`.
+This is everything the three parts (database, admin website, Roblox game) agree on. If you change one thing here, change every place listed under "Also change" in section 6. Source of truth: the five files in `1-database/`.
 
 ## 1. Tables, views and functions
 
@@ -12,7 +12,7 @@ This is everything the three parts (database, admin website, Roblox game) agree 
 | `display_name` | text, not null | The Instagram name. Must match `^[a-z0-9._]{1,30}$` (lowercase only). Unique. |
 | `roblox_username` | text, null | Optional. Must match `^[A-Za-z0-9_]{3,20}$`. |
 | `roblox_user_id` | bigint, null | Optional. Must be greater than 0. Lets the game skip the name lookup. |
-| `house_style` | integer, not null, default 1 | 1 to 6. |
+| `house_style` | integer, not null, default 1 | 1 to 9 (1 to 6 standard, 7 to 9 luxury upgrade tiers). |
 | `plot_number` | integer, not null | Greater than 0, unique. Set by the trigger; clients can never set it. |
 | `hidden` | boolean, not null, default false | true = removed from the city. |
 | `created_at` | timestamptz, not null, default now() | |
@@ -43,7 +43,11 @@ This is everything the three parts (database, admin website, Roblox game) agree 
 * **`public.public_followers`**: `id, display_name, roblox_username, roblox_user_id, house_style, plot_number, created_at` from `followers` where `hidden = false`. This is what the game downloads.
 * **`public.public_city_version`** (`04-city-version.sql`, optional but recommended): one row with `total` (integer), `max_plot` (integer) and `version` (text). `version` is an md5 fingerprint: `md5(string_agg(id|display_name|roblox_username|roblox_user_id|house_style|plot_number|extract(epoch from created_at), ',' order by id))` over `public_followers`. The game asks for this tiny row first and downloads the full list only when `version` differs from the last one it saw. **If you add a column that the game shows or reacts to, add it to this fingerprint**, or the game will not notice edits to that column.
 
-Every SQL file ends with `notify pgrst, 'reload schema'` so Supabase's REST layer sees the change at once. All four files are safe to run again (`if not exists`, `create or replace`, `drop policy if exists`).
+Every SQL file ends with `notify pgrst, 'reload schema'` so Supabase's REST layer sees the change at once. All five files are safe to run again (`if not exists`, `create or replace`, `drop policy if exists`, `drop constraint if exists`).
+
+### Luxury styles migration (`05-luxury-styles.sql`)
+
+Upgrade migration for existing databases created when `house_style` only allowed 1 to 6: drops `followers_house_style_range` if it exists and re-adds `check (house_style between 1 and 9)`. Fresh installs get `1 to 9` directly from `01-tables.sql`, and running `05-luxury-styles.sql` again is harmless.
 
 ### Test data (`03-test-data.sql`)
 
@@ -93,7 +97,7 @@ The page refuses to start with a placeholder or secret key and shows a "Setup ne
 |---|---|
 | Instagram-name pattern `^[a-z0-9._]{1,30}$` | `01-tables.sql` (check), `app.js` (`IG_RE`), `7-FollowerSync.lua` (`cleanRow`), `14-FollowerBoard.lua` (`MAX_NAME` 30) |
 | Roblox-name pattern `^[A-Za-z0-9_]{3,20}$` | `01-tables.sql`, `app.js` (`ROBLOX_RE`), `7-FollowerSync.lua` |
-| House styles 1 to 6 and their names | `01-tables.sql` (check 1..6), `app.js` (`HOUSE_STYLES`), `6-HouseBuilder.lua` (`STYLE_COUNT`, `STYLE_NAMES`) |
+| House styles 1 to 9 and their names (1 Cozy cottage, 2 Modern box, 3 Townhouse, 4 Farmhouse, 5 Tall tower, 6 Seaside villa, 7 Luxury villa, 8 Glass penthouse, 9 Royal palace) | `01-tables.sql` & `05-luxury-styles.sql` (check 1..9), `app.js` (`HOUSE_STYLES`), `city.js` (`STYLE_NAMES`), `6-HouseBuilder.lua` (`STYLE_COUNT`, `STYLE_NAMES`) |
 | Milestones 100 / 500 / 1000 | `2-Config.lua` (`BeachAt`, `HillAt`, `ParkAt`), `app.js` (`MILESTONES`) |
 | Fingerprint columns | `04-city-version.sql`, and what `public_followers` exposes |
 | Secret-key detection | `4-SupabaseClient.lua` (`looksLikeSecretKey`), `app.js` (`isSecretKey`) |
@@ -101,5 +105,5 @@ The page refuses to start with a placeholder or secret key and shows a "Setup ne
 ## 6. Also change (checklists)
 
 * **New column the game must show or react to:** `01-tables.sql` (new migration file, keep the old ones re-runnable), `02-security.sql` (column grants for `anon` and `authenticated`, view columns), `04-city-version.sql` (fingerprint), `SupabaseClient.lua` (`COLUMNS`), `FollowerSync.lua` (`cleanRow` and the "changed?" comparison), `tools/db-tests/*.sql`, `tools/lua/tests.lua` (fake database rows), then rebuild the `.rbxmx`.
-* **New house style:** `01-tables.sql` check, `app.js` `HOUSE_STYLES`, `6-HouseBuilder.lua` (builder, `STYLE_COUNT`, `STYLE_NAMES`), tests (`tools/lua/tests.lua`, section `geometry`; `tools/web-tests/`), the guide.
+* **New house style:** `01-tables.sql` check (plus a numbered migration file like `05-luxury-styles.sql` for existing databases), `app.js` `HOUSE_STYLES`, `city.js` `STYLE_NAMES`, `6-HouseBuilder.lua` (builder, `STYLE_COUNT`, `STYLE_NAMES`), tests (`tools/lua/tests.lua`, section `geometry`; `tools/db-tests/suite.sql`; `tools/web-tests/`), the guide.
 * **Different milestones:** `2-Config.lua` and `app.js` `MILESTONES` and the text in `11-Districts.lua` / `14-FollowerBoard.lua` if names change.
