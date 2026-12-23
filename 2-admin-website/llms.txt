@@ -1,0 +1,15 @@
+# Follower City
+
+> Interactive 3D web city, Supabase PostgreSQL registry, admin dashboard, and Roblox world by Teja Priyan (@teja_x_ai) where every Instagram follower gets their own house and plot.
+
+## Live URLs
+- [Live 3D Follower City](https://followercity.vercel.app/)
+- [Source Code (GitHub)](https://github.com/TejaPriyan/Follower-City)
+
+## Core Features
+- **Live 3D Browser City:** Built with Three.js with day/sunset/night lighting, analog mobile joystick, interactive city minimap, luxury estate tiers, and instant search by `@handle` or `#plot`.
+- **Supabase Backend:** PostgreSQL schema with Row-Level Security powering both the web 3D explorer and the Roblox city instance.
+- **Roblox Integration:** Matching Lua scripts generate follower houses, name signs, and avatars inside Roblox.
+
+## Author
+- Teja Priyan — [GitHub](https://github.com/TejaPriyan)

@@ -18,7 +18,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..", "..");
 const SRC = path.join(ROOT, "2-admin-website");
 const OUT = path.join(ROOT, "dist-admin");
-const ASSETS = ["app.js", "style.css", "city.js", "config.js"];
+const ASSETS = ["app.js", "style.css", "city.js", "config.js", "robots.txt", "sitemap.xml", "llms.txt"];
 
 function looksLikeSecretKey(key) {
   if (/^sb_secret_/i.test(key)) return true;
